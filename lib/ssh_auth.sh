@@ -269,9 +269,64 @@ _anq_ssh_path_has_symlink_component() {
   return 1
 }
 
-_anq_ssh_config_layout_supported() {
-  local root="${1:-/etc/ssh}" file line rest pattern candidate match canonical rc
+# Recursively inspect only sshd_config and files reached through its Include
+# directives. ssh_config is deliberately excluded: it belongs to the SSH client.
+_anq_ssh_scan_config_file() {
+  local root="$1" file="$2" canonical line rest pattern candidate match rc
   local -a patterns
+  _anq_ssh_path_has_symlink_component "$root" "$file" && {
+    echo "[阻止] SSH Include 路径包含符号链接：$file" >&2
+    return 1
+  }
+  canonical="$(readlink -f -- "$file")" || return 1
+  [[ "$canonical" == "$root/"* && -f "$canonical" ]] || {
+    echo "[阻止] SSH Include 目标不在配置目录内或不是普通文件：$file" >&2
+    return 1
+  }
+  [[ -z "${_ANQ_SSH_SCAN_VISITED[$canonical]+x}" ]] || return 0
+  _ANQ_SSH_SCAN_VISITED["$canonical"]=1
+
+  if grep -Eq '^[[:space:]]*Match[[:space:]]+' "$canonical" 2>/dev/null; then
+    echo "[阻止] sshd 配置树中存在 Match；当前应用器不自动改写该布局。" >&2
+    return 1
+  else
+    rc=$?
+    [[ "$rc" -eq 1 ]] || {
+      echo "[阻止] 无法完整读取 SSH 配置文件：$canonical" >&2
+      return 1
+    }
+  fi
+
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    [[ "$line" =~ ^[[:space:]]*Include[[:space:]]+ ]] || continue
+    rest="${line#*Include}"
+    [[ "$rest" != *'"'* && "$rest" != *"'"* ]] || {
+      echo "[阻止] Include 使用引号路径，当前安全扫描器不自动解析。" >&2
+      return 1
+    }
+    read -r -a patterns <<< "$rest"
+    for pattern in "${patterns[@]}"; do
+      if [[ "$pattern" == /* ]]; then
+        candidate="$pattern"
+      else
+        candidate="$root/$pattern"
+      fi
+      [[ "$candidate" == "$root/"* &&
+         ! "$candidate" =~ (^|/)\.\.(/|$) ]] || {
+        echo "[阻止] Include 指向 SSH 配置目录之外或包含路径回退：$pattern" >&2
+        return 1
+      }
+      while IFS= read -r match; do
+        [[ -n "$match" ]] || continue
+        _anq_ssh_scan_config_file "$root" "$match" || return 1
+      done < <(compgen -G "$candidate" || true)
+    done
+  done < <(awk '{line=$0; sub(/[[:space:]]*#.*/, "", line); if (line ~ /^[[:space:]]*Include[[:space:]]+/) print line}' "$canonical")
+}
+
+_anq_ssh_config_layout_supported() {
+  local root="${1:-/etc/ssh}"
   [[ -d "$root" && ! -L "$root" ]] || {
     echo "[阻止] SSH 配置目录不存在或为符号链接。" >&2
     return 1
@@ -281,54 +336,8 @@ _anq_ssh_config_layout_supported() {
     echo "[阻止] sshd_config 不存在、不是普通文件或为符号链接。" >&2
     return 1
   }
-
-  if grep -rIEq '^[[:space:]]*Match[[:space:]]+' "$root" 2>/dev/null; then
-    echo "[阻止] SSH 配置树中存在 Match；当前应用器不自动改写该布局。" >&2
-    return 1
-  else
-    rc=$?
-    [[ "$rc" -eq 1 ]] || {
-      echo "[阻止] 无法完整读取 SSH 配置树。" >&2
-      return 1
-    }
-  fi
-
-  while IFS= read -r -d '' file; do
-    while IFS= read -r line; do
-      line="${line%%#*}"
-      [[ "$line" =~ ^[[:space:]]*Include[[:space:]]+ ]] || continue
-      rest="${line#*Include}"
-      [[ "$rest" != *'"'* && "$rest" != *"'"* ]] || {
-        echo "[阻止] Include 使用引号路径，当前安全扫描器不自动解析。" >&2
-        return 1
-      }
-      read -r -a patterns <<< "$rest"
-      for pattern in "${patterns[@]}"; do
-        if [[ "$pattern" == /* ]]; then
-          candidate="$pattern"
-        else
-          candidate="$root/$pattern"
-        fi
-        [[ "$candidate" == "$root/"* &&
-           ! "$candidate" =~ (^|/)\.\.(/|$) ]] || {
-          echo "[阻止] Include 指向 SSH 配置目录之外或包含路径回退：$pattern" >&2
-          return 1
-        }
-        while IFS= read -r match; do
-          [[ -n "$match" ]] || continue
-          if _anq_ssh_path_has_symlink_component "$root" "$match"; then
-            echo "[阻止] Include 路径包含符号链接：$match" >&2
-            return 1
-          fi
-          canonical="$(readlink -f -- "$match")" || return 1
-          [[ "$canonical" == "$root/"* && -f "$canonical" ]] || {
-            echo "[阻止] Include 实际目标不在 SSH 配置目录内或不是普通文件：$match" >&2
-            return 1
-          }
-        done < <(compgen -G "$candidate" || true)
-      done
-    done < <(awk '{line=$0; sub(/[[:space:]]*#.*/, "", line); if (line ~ /^[[:space:]]*Include[[:space:]]+/) print line}' "$file")
-  done < <(find "$root" -type f -print0)
+  declare -gA _ANQ_SSH_SCAN_VISITED=()
+  _anq_ssh_scan_config_file "$root" "$root/sshd_config"
 }
 
 _anq_get_sshd_value() {
