@@ -21,6 +21,7 @@ jobs:
           bash -n lib/ssh_transaction.sh
       - name: Static and fault-injection tests
         run: |
+          bash tests/test_install.sh
           bash tests/test_ssh_auth.sh
           bash tests/test_ssh_lock.sh
           bash tests/test_ssh_transaction.sh
