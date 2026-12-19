@@ -73,6 +73,7 @@ fi
 # Pre-install abort marks the transaction terminal before stopping the timer.
 rm -f "$lock" "$ANQ_SYSTEMCTL_STARTED"
 printf 'pending\n' > "$state"
+: > "$events"
 PATH="$mockbin:$PATH" _anq_cancel_guarded "$lock" "$state" anq-test
 [[ "$(cat "$state")" == aborted ]]
 _anq_rollback_guarded "$lock" "$state" rollback_ok
