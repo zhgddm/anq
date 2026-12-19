@@ -180,6 +180,11 @@ ssh_apply_root_key_policy() {
   }
   cfg="/etc/ssh/sshd_config"
   [[ -f "$cfg" ]] || { echo "[错误] 未找到 $cfg"; return 1; }
+  if grep -RIEq '^[[:space:]]*Match[[:space:]]+' /etc/ssh --include='sshd_config' --include='*.conf' 2>/dev/null; then
+    echo "[阻止] 检测到 SSH Match 规则；当前自动应用器不擅自推断其匹配结果。"
+    echo "请先人工审查 Match/Include 配置，本次未修改 SSH。"
+    return 1
+  fi
   echo "请输入仍需使用密码登录的 TDZ/隧道账号用户名。"
   read -r -p "隧道账号用户名: " tunnel_user
   [[ "$tunnel_user" =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || { echo "[错误] 用户名格式无效。"; return 1; }
