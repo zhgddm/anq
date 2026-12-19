@@ -264,7 +264,7 @@ _anq_fail2ban_backup_restore() {
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
   local expected_root choice archive txn stage previous local_archive
   local entry rel src target parent tmp mode uid gid confirm
-  local count=0 failed=0
+  local count=0 failed=0 rollback_failed=0
   local -a restore_files=() applied=() created_dirs=()
   echo "========== Fail2ban 配置恢复 =========="
   _anq_f2b_require_root || {
@@ -423,6 +423,7 @@ _anq_fail2ban_backup_restore() {
       if [[ -f "$previous/$rel" && ! -L "$previous/$rel" ]]; then
         tmp="$(mktemp "$(dirname "$target")/.anq-rollback.XXXXXX")" || {
           echo "严重：无法创建回滚临时文件：$target"
+          rollback_failed=1
           continue
         }
         if cp -a -- "$previous/$rel" "$tmp" && mv -fT -- "$tmp" "$target"; then
@@ -430,9 +431,10 @@ _anq_fail2ban_backup_restore() {
         else
           rm -f -- "$tmp"
           echo "严重：回滚失败：$target"
+          rollback_failed=1
         fi
       else
-        rm -f -- "$target" || echo "严重：无法删除本次新建文件：$target"
+        rm -f -- "$target" || { echo "严重：无法删除本次新建文件：$target"; rollback_failed=1; }
       fi
     done
     for ((count=${#created_dirs[@]}-1; count>=0; count--)); do
@@ -442,8 +444,13 @@ _anq_fail2ban_backup_restore() {
       echo "回滚后配置语法检查通过。"
     else
       echo "严重：回滚后配置语法检查仍失败，请立即人工检查。"
+      rollback_failed=1
     fi
-    rm -rf -- "$txn"
+    if [[ "$rollback_failed" -eq 0 ]]; then
+      rm -rf -- "$txn"
+    else
+      echo "回滚未能完整验证，保留当前配置快照与暂存文件：$txn"
+    fi
     return 1
   fi
   rm -rf -- "$txn"
