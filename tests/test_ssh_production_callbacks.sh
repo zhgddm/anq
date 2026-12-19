@@ -14,6 +14,9 @@ export ANQ_TEST_FAIL=""
 export ANQ_TEST_FAIL_RELOAD_ONCE=""
 export ANQ_TEST_FAIL_CANDIDATE=""
 export ANQ_TEST_ARCHIVE_MARKER="ANQ-TEST-ARCHIVE"
+export ANQ_TEST_RELOAD_MARKER="$work/reload.failed.once"
+export ANQ_TEST_ORIGINAL_CONFIG="$work/original.config"
+printf 'Port 22\n' > "$ANQ_TEST_ORIGINAL_CONFIG"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
@@ -26,24 +29,25 @@ case " $* " in
   *" -czf "*)
     archive="$2"
     printf '%s\n' "$ANQ_TEST_ARCHIVE_MARKER" > "$archive"
-    log "tar-create"
+    printf 'tar-create\n' >> "$ANQ_TEST_LOG"
     ;;
   *" -tzf "*)
     archive="$2"
     grep -Fxq "$ANQ_TEST_ARCHIVE_MARKER" "$archive"
-    log "tar-list"
+    printf 'tar-list\n' >> "$ANQ_TEST_LOG"
     ;;
   *" -xzf "*)
     archive="$2"
     grep -Fxq "$ANQ_TEST_ARCHIVE_MARKER" "$archive"
-    log "tar-extract"
+    cp "$ANQ_TEST_ORIGINAL_CONFIG" "$ANQ_CFG"
+    printf 'tar-extract\n' >> "$ANQ_TEST_LOG"
     ;;
   *) exit 90 ;;
 esac
 SH
 cat > "$work/bin/systemd-run" <<'SH'
 #!/usr/bin/env bash
-log "systemd-run $*"
+printf 'systemd-run %s\n' "$*" >> "$ANQ_TEST_LOG"
 [[ "${ANQ_TEST_FAIL:-}" != schedule ]]
 SH
 cat > "$work/bin/systemctl" <<'SH'
@@ -52,12 +56,12 @@ if [[ "$1" == list-unit-files ]]; then
   printf 'ssh.service enabled enabled\n'
   exit 0
 fi
-if [[ "$1" == reload && "${ANQ_TEST_FAIL_RELOAD_ONCE:-}" == yes ]]; then
-  export ANQ_TEST_FAIL_RELOAD_ONCE=""
+if [[ "$1" == reload && "${ANQ_TEST_FAIL_RELOAD_ONCE:-}" == yes && ! -e "$ANQ_TEST_RELOAD_MARKER" ]]; then
+  : > "$ANQ_TEST_RELOAD_MARKER"
   printf 'reload-failed\n' >> "$ANQ_TEST_LOG"
   exit 1
 fi
-log "systemctl $*"
+printf 'systemctl %s\n' "$*" >> "$ANQ_TEST_LOG"
 SH
 cat > "$work/bin/sshd" <<'SH'
 #!/usr/bin/env bash
@@ -100,6 +104,7 @@ reset_fixture() {
   ANQ_CANDIDATE=""
   ANQ_TEST_FAIL=""
   ANQ_TEST_FAIL_RELOAD_ONCE=""
+  rm -f "$ANQ_TEST_RELOAD_MARKER"
   ANQ_TEST_FAIL_CANDIDATE=""
 }
 run_transaction() {
@@ -147,7 +152,7 @@ pass "reload failure invokes guarded rollback before timer cancellation"
 reset_fixture
 ANQ_TEST_FAIL=schedule
 if run_transaction; then fail "injected timer scheduling failure unexpectedly succeeded"; fi
-[[ ! -e "$ANQ_STATE" ]] || fail "failed schedule unexpectedly left an active transaction state"
+[[ "$(cat "$ANQ_STATE")" == aborted ]] || fail "failed schedule did not leave an aborted terminal state"
 [[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "schedule failure changed live config"
 pass "timer scheduling failure leaves live config untouched"
 
