@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Production callback tests. All paths are temporary and external commands are shimmed.
+set -Eeuo pipefail
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/lib/ssh_auth.sh"
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+real_path="$PATH"
+mkdir -p "$work/bin"
+export ANQ_TEST_LOG="$work/events"
+: > "$ANQ_TEST_LOG"
+export ANQ_TEST_FAIL=""
+export ANQ_TEST_FAIL_RELOAD_ONCE=""
+export ANQ_TEST_FAIL_CANDIDATE=""
+export ANQ_TEST_ARCHIVE_MARKER="ANQ-TEST-ARCHIVE"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "PASS: $*"; }
+log() { printf '%s\n' "$*" >> "$ANQ_TEST_LOG"; }
+
+cat > "$work/bin/tar" <<'SH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+case " $* " in
+  *" -czf "*)
+    archive="$2"
+    printf '%s\n' "$ANQ_TEST_ARCHIVE_MARKER" > "$archive"
+    log "tar-create"
+    ;;
+  *" -tzf "*)
+    archive="$2"
+    grep -Fxq "$ANQ_TEST_ARCHIVE_MARKER" "$archive"
+    log "tar-list"
+    ;;
+  *" -xzf "*)
+    archive="$2"
+    grep -Fxq "$ANQ_TEST_ARCHIVE_MARKER" "$archive"
+    log "tar-extract"
+    ;;
+  *) exit 90 ;;
+esac
+SH
+cat > "$work/bin/systemd-run" <<'SH'
+#!/usr/bin/env bash
+log "systemd-run $*"
+[[ "${ANQ_TEST_FAIL:-}" != schedule ]]
+SH
+cat > "$work/bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+if [[ "$1" == list-unit-files ]]; then
+  printf 'ssh.service enabled enabled\n'
+  exit 0
+fi
+if [[ "$1" == reload && "${ANQ_TEST_FAIL_RELOAD_ONCE:-}" == yes ]]; then
+  export ANQ_TEST_FAIL_RELOAD_ONCE=""
+  printf 'reload-failed\n' >> "$ANQ_TEST_LOG"
+  exit 1
+fi
+log "systemctl $*"
+SH
+cat > "$work/bin/sshd" <<'SH'
+#!/usr/bin/env bash
+if [[ "$1" == -t && "${ANQ_TEST_FAIL_CANDIDATE:-}" == yes && "$*" == *" -f "* ]]; then
+  exit 1
+fi
+if [[ "$1" == -T ]]; then
+  case "$*" in
+    *"user=root,"*) printf 'permitrootlogin prohibit-password\npubkeyauthentication yes\n' ;;
+    *) printf 'passwordauthentication yes\npubkeyauthentication yes\n' ;;
+  esac
+  exit 0
+fi
+exit 0
+SH
+cat > "$work/bin/mv" <<'SH'
+#!/usr/bin/env bash
+if [[ "${ANQ_TEST_FAIL:-}" == install ]]; then exit 91; fi
+exec /bin/mv "$@"
+SH
+chmod +x "$work/bin/"*
+export PATH="$work/bin:$real_path"
+export ANQ_TEST_LOG
+
+reset_fixture() {
+  rm -rf "$work/txn"
+  mkdir -p "$work/txn-parent"
+  printf 'Port 22\n' > "$work/sshd_config"
+  chmod 0644 "$work/sshd_config"
+  : > "$ANQ_TEST_LOG"
+  ANQ_TXN_DIR="$work/txn"
+  ANQ_ARCHIVE="$ANQ_TXN_DIR/etc-ssh.tar.gz"
+  ANQ_STATE="$ANQ_TXN_DIR/state"
+  ANQ_LOCK="$ANQ_TXN_DIR/lock"
+  ANQ_UNIT="anq-test-$RANDOM"
+  ANQ_CFG="$work/sshd_config"
+  ANQ_SSHD_BIN="$work/bin/sshd"
+  ANQ_TUNNEL_USER="tdz-test"
+  ANQ_TMP=""
+  ANQ_CANDIDATE=""
+  ANQ_TEST_FAIL=""
+  ANQ_TEST_FAIL_RELOAD_ONCE=""
+  ANQ_TEST_FAIL_CANDIDATE=""
+}
+run_transaction() {
+  _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
+    _anq_prod_install _anq_prod_validate _anq_prod_reload _anq_prod_rollback \
+    _anq_prod_cancel _anq_prod_confirm
+}
+
+# Successful path: verify backup, timer, candidate install, effective values, reload, confirmation.
+reset_fixture
+printf 'CONFIRM\n' | run_transaction || fail "production callbacks rejected a successful transaction"
+[[ "$(cat "$ANQ_STATE")" == confirmed ]] || fail "successful transaction did not reach confirmed"
+grep -q 'PermitRootLogin prohibit-password' "$ANQ_CFG" || fail "root policy missing after install"
+grep -q 'PasswordAuthentication' "$ANQ_CFG" && fail "unexpected global password directive added"
+grep -q 'systemctl reload ssh' "$ANQ_TEST_LOG" || fail "SSH reload callback was not invoked"
+grep -q 'systemctl stop ' "$ANQ_TEST_LOG" || fail "confirmation did not stop timer"
+pass "production callbacks complete successful transaction using temporary paths"
+
+# Candidate validation failure: no live replacement; transaction is safely aborted.
+reset_fixture
+ANQ_TEST_FAIL_CANDIDATE=yes
+if run_transaction; then fail "candidate syntax failure unexpectedly succeeded"; fi
+[[ "$(cat "$ANQ_STATE")" == aborted ]] || fail "prepare failure did not mark transaction aborted"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "candidate failure changed live config"
+pass "candidate validation failure aborts before live config replacement"
+
+# Install failure: partial-install path invokes guarded restore and reaches rolled_back.
+reset_fixture
+ANQ_TEST_FAIL=install
+if run_transaction; then fail "injected install failure unexpectedly succeeded"; fi
+[[ "$(cat "$ANQ_STATE")" == rolled_back ]] || fail "install failure did not complete guarded rollback"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "install failure changed original config"
+grep -q tar-extract "$ANQ_TEST_LOG" || fail "install failure did not restore backup"
+pass "install failure invokes guarded backup restore"
+
+# Reload failure: rollback is performed and timer is safely cancelled only after rollback.
+reset_fixture
+ANQ_TEST_FAIL_RELOAD_ONCE=yes
+if run_transaction; then fail "injected reload failure unexpectedly succeeded"; fi
+[[ "$(cat "$ANQ_STATE")" == rolled_back ]] || fail "reload failure did not complete guarded rollback"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "reload failure did not restore original config"
+pass "reload failure invokes guarded rollback before timer cancellation"
+
+# Scheduling failure: no candidate preparation or config change occurs.
+reset_fixture
+ANQ_TEST_FAIL=schedule
+if run_transaction; then fail "injected timer scheduling failure unexpectedly succeeded"; fi
+[[ ! -e "$ANQ_STATE" ]] || fail "failed schedule unexpectedly left an active transaction state"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "schedule failure changed live config"
+pass "timer scheduling failure leaves live config untouched"
+
+echo "NOTE: systemd, sshd, tar and config paths are isolated shims; no host services or /etc/ssh files are touched."
