@@ -281,12 +281,20 @@ _anq_prod_install() {
   rm -f "$ANQ_CANDIDATE"
 }
 _anq_prod_validate() {
-  local rp tp
+  local rp tp rpub rmethods tmethods
   "$ANQ_SSHD_BIN" -t || return 1
   rp="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" root permitrootlogin)"
+  rpub="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" root pubkeyauthentication)"
+  rmethods="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" root authenticationmethods)"
   tp="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" "$ANQ_TUNNEL_USER" passwordauthentication)"
-  [[ "$rp" == prohibit-password && "$tp" == yes ]] || {
-    echo "[验证失败] root=$rp，隧道账号密码认证=$tp" >&2
+  tmethods="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" "$ANQ_TUNNEL_USER" authenticationmethods)"
+
+  # Fail closed when AuthenticationMethods would prevent a usable key-only
+  # root path or would force an additional factor for password tunnel users.
+  [[ "$rp" == prohibit-password && "$rpub" == yes &&
+     ( "$rmethods" == any || "$rmethods" == publickey ) &&
+     "$tp" == yes && ( "$tmethods" == any || "$tmethods" == password ) ]] || {
+    echo "[验证失败] root策略=$rp，root公钥=$rpub，root认证方法=$rmethods；隧道密码=$tp，隧道认证方法=$tmethods" >&2
     return 1
   }
 }
