@@ -7,6 +7,7 @@ TXN_LIB="$ROOT_DIR/lib/ssh_transaction.sh"
 bash -n "$ROOT_DIR/menu.sh"
 bash -n "$LIB"
 bash -n "$TXN_LIB"
+bash -n "$ROOT_DIR/tests/test_ssh_transaction.sh"
 
 source "$LIB"
 for fn in ssh_auth_audit ssh_auth_preview ssh_auth_status_detail \
