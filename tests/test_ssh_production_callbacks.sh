@@ -98,6 +98,7 @@ reset_fixture() {
   ANQ_LOCK="$ANQ_TXN_DIR/lock"
   ANQ_UNIT="anq-test-$RANDOM"
   ANQ_CFG="$work/sshd_config"
+  export ANQ_CFG
   ANQ_SSHD_BIN="$work/bin/sshd"
   ANQ_TUNNEL_USER="tdz-test"
   ANQ_TMP=""
