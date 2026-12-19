@@ -71,6 +71,11 @@ OUT
     else exit 2; fi
     echo "1"
     ;;
+  reload)
+    printf '%s\n' "reload" >> "$F2B_CALL_LOG"
+    [[ "${F2B_RELOAD_FAIL:-0}" == "1" ]] && exit 1
+    echo "OK: configuration reloaded"
+    ;;
   -t) [[ "${F2B_TEST_CONFIG_FAIL_ALWAYS:-0}" == "1" ]] && exit 1; if [[ "${F2B_TEST_CONFIG_FAIL_ONCE:-0}" == "1" && ! -e "${F2B_CONFIG_FAIL_MARKER:-/nonexistent}" ]]; then : > "${F2B_CONFIG_FAIL_MARKER}"; exit 1; fi; echo "OK: configuration test is successful" ;;
   *) exit 2 ;;
 esac
@@ -261,6 +266,31 @@ grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: interrupted recovery 
 [[ ! -e "$cfg/jail.d/recovery-new.conf" ]] || { echo "FAIL: interrupted recovery did not remove newly created file" >&2; exit 1; }
 [[ ! -e "$interrupted" ]] || { echo "FAIL: successful interrupted recovery did not clean transaction" >&2; exit 1; }
 echo "PASS: journal recovery restores original files and removes transaction-created files"
+
+# Guarded reload: syntax failures and missing confirmation must never issue reload.
+: > "$F2B_CALL_LOG"
+if F2B_TEST_CONFIG_FAIL_ALWAYS=1 ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_reload <<< "RELOAD FAIL2BAN"; then
+  echo "FAIL: reload proceeded despite invalid configuration" >&2; exit 1
+fi
+! grep -Fxq reload "$F2B_CALL_LOG" || { echo "FAIL: syntax failure still issued reload" >&2; exit 1; }
+if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_reload <<< "no"; then
+  echo "FAIL: reload proceeded without exact confirmation" >&2; exit 1
+fi
+! grep -Fxq reload "$F2B_CALL_LOG" || { echo "FAIL: missing confirmation still issued reload" >&2; exit 1; }
+
+: > "$F2B_CALL_LOG"
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_reload <<< "RELOAD FAIL2BAN")"
+grep -Fq 'reload 命令完成' <<<"$out" || { echo "FAIL: confirmed reload did not complete: $out" >&2; exit 1; }
+grep -Fxq reload "$F2B_CALL_LOG" || { echo "FAIL: confirmed reload command was not issued" >&2; exit 1; }
+flock -n "$backup_dir/.restore.lock" -c true || { echo "FAIL: reload lock remained held after function return" >&2; exit 1; }
+
+: > "$F2B_CALL_LOG"
+if F2B_RELOAD_FAIL=1 ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_reload <<< "RELOAD FAIL2BAN"; then
+  echo "FAIL: simulated reload command failure was reported as success" >&2; exit 1
+fi
+grep -Fxq reload "$F2B_CALL_LOG" || { echo "FAIL: simulated reload command failure did not reach mock" >&2; exit 1; }
+echo "PASS: guarded Fail2ban reload requires healthy service, valid config and exact confirmation; reload failures are reported without auto-restart"
+
 
 
 # Empty selection must split the comma-separated jail list into separate records.
