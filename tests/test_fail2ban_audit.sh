@@ -197,6 +197,21 @@ if _anq_f2b_backup_validate_archive "$bad_archive" "fail2ban-config" >/dev/null 
   echo "FAIL: path traversal archive was accepted" >&2; exit 1
 fi
 echo "PASS: backup preview validates archive root and rejects path traversal entries"
+grep -Fq 'fail2ban-config/jail.local' <<<"$out" || { echo "FAIL: preview omitted the selected override file" >&2; exit 1; }
+grep -Fq '默认配置和其他目录不覆盖' <<<"$out" || { echo "FAIL: preview did not state restore scope" >&2; exit 1; }
+ln -s payload "$work/archive-link"
+symlink_archive="$backup_dir/fail2ban-20990101-010102.tar.gz"
+tar -czf "$symlink_archive" --transform='s|^archive-link$|fail2ban-config/jail.local|' -C "$work" archive-link
+if _anq_f2b_backup_validate_archive "$symlink_archive" "fail2ban-config" >/dev/null 2>&1; then
+  echo "FAIL: archive containing a symlink was accepted" >&2; exit 1
+fi
+ln "$work/payload" "$work/archive-hardlink"
+hardlink_archive="$backup_dir/fail2ban-20990101-010103.tar.gz"
+tar -czf "$hardlink_archive" --transform='s|^archive-hardlink$|fail2ban-config/jail.local|' -C "$work" archive-hardlink
+if _anq_f2b_backup_validate_archive "$hardlink_archive" "fail2ban-config" >/dev/null 2>&1; then
+  echo "FAIL: archive containing a hardlink was accepted" >&2; exit 1
+fi
+echo "PASS: backup preview scopes restore to override files and rejects symlink/hardlink members"
 
 
 
