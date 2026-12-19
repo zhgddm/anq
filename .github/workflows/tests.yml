@@ -34,10 +34,6 @@ jobs:
           bash tests/test_ssh_lock.sh
           bash tests/test_ssh_transaction.sh
           bash tests/test_ssh_production_callbacks.sh
-          bash tests/test_ssh_auth.sh
-          bash tests/test_ssh_lock.sh
-          bash tests/test_ssh_transaction.sh
-          bash tests/test_ssh_production_callbacks.sh
           bash tests/test_platform.sh
 
   distro-matrix:
@@ -87,3 +83,7 @@ jobs:
           bash tests/test_uninstall.sh
           bash tests/test_firewall_audit.sh
           bash tests/test_fail2ban_audit.sh
+          bash tests/test_ssh_auth.sh
+          bash tests/test_ssh_lock.sh
+          bash tests/test_ssh_transaction.sh
+          bash tests/test_ssh_production_callbacks.sh
