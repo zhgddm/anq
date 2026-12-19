@@ -53,13 +53,11 @@ _anq_policy_transaction() {
 # Lock primitives for serializing a timer rollback against user confirmation.
 # The rollback callback MUST use _anq_rollback_guarded.
 
-_anq_rollback_guarded() {
+_anq_rollback_guarded() (
   local lock_file="$1" rolled_back_marker="$2" rollback_callback="$3"
   [[ -n "$lock_file" && -n "$rolled_back_marker" ]] || return 2
   exec 9>"$lock_file" || return 1
-  # Confirmation owns the lock: the timer must not modify SSH configuration.
   if ! flock -n 9; then
-    exec 9>&-
     return 0
   fi
   if "$rollback_callback"; then
@@ -67,14 +65,14 @@ _anq_rollback_guarded() {
     return 0
   fi
   return 1
-}
+)
 
-_anq_confirm_guarded() {
+_anq_confirm_guarded() (
   local lock_file="$1" rolled_back_marker="$2" unit="$3"
   [[ -n "$lock_file" && -n "$rolled_back_marker" && -n "$unit" ]] || return 2
   command -v flock >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || return 1
   exec 9>"$lock_file" || return 1
-  flock -x 9 || { exec 9>&-; return 1; }
+  flock -x 9 || return 1
   if [[ -e "$rolled_back_marker" ]]; then
     echo "[确认失败] 自动回滚已经执行；不能确认保留策略。" >&2
     return 1
@@ -87,4 +85,4 @@ _anq_confirm_guarded() {
     return 1
   fi
   return 0
-}
+)
