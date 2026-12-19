@@ -13,6 +13,7 @@ export ANQ_TEST_LOG="$work/events"
 export ANQ_TEST_FAIL=""
 export ANQ_TEST_FAIL_RELOAD_ONCE=""
 export ANQ_TEST_FAIL_CANDIDATE=""
+export ANQ_TEST_FAIL_RESTORE=""
 export ANQ_TEST_ARCHIVE_MARKER="ANQ-TEST-ARCHIVE"
 export ANQ_TEST_RELOAD_MARKER="$work/reload.failed.once"
 export ANQ_TEST_ORIGINAL_CONFIG="$work/original.config"
@@ -39,6 +40,7 @@ case " $* " in
   *" -xzf "*)
     archive="$2"
     grep -Fxq "$ANQ_TEST_ARCHIVE_MARKER" "$archive"
+    [[ "${ANQ_TEST_FAIL_RESTORE:-}" != yes ]] || exit 92
     cp "$ANQ_TEST_ORIGINAL_CONFIG" "$ANQ_CFG"
     printf 'tar-extract\n' >> "$ANQ_TEST_LOG"
     ;;
@@ -122,6 +124,7 @@ reset_fixture() {
   ANQ_TEST_FAIL_RELOAD_ONCE=""
   rm -f "$ANQ_TEST_RELOAD_MARKER"
   ANQ_TEST_FAIL_CANDIDATE=""
+  ANQ_TEST_FAIL_RESTORE=""
 }
 run_transaction() {
   _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
@@ -163,6 +166,19 @@ if run_transaction; then fail "injected reload failure unexpectedly succeeded"; 
 [[ "$(cat "$ANQ_STATE")" == rolled_back ]] || fail "reload failure did not complete guarded rollback"
 [[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "reload failure did not restore original config"
 pass "reload failure invokes guarded rollback before timer cancellation"
+
+# A failed restore must preserve rollback_failed and schedule a retry from the timer script.
+reset_fixture
+ANQ_TEST_FAIL=install
+ANQ_TEST_FAIL_RESTORE=yes
+if run_transaction; then fail "injected restore failure unexpectedly succeeded"; fi
+[[ "$(cat "$ANQ_STATE")" == rollback_failed ]] || fail "restore failure did not preserve rollback_failed"
+if grep -q 'systemctl stop ' "$ANQ_TEST_LOG"; then fail "timer was stopped after rollback failure"; fi
+bash "$ANQ_TXN_DIR/rollback.sh" && fail "rollback timer script unexpectedly succeeded while restore is failing"
+[[ "$(cat "$ANQ_STATE")" == rollback_failed ]] || fail "timer retry changed rollback_failed state"
+grep -q -- '--on-active=60s' "$ANQ_TEST_LOG" || fail "rollback timer script did not schedule a retry"
+grep -q -- '-retry-' "$ANQ_TEST_LOG" || fail "rollback retry unit name was not generated"
+pass "rollback failure preserves the timer and schedules a uniquely named retry"
 
 # Scheduling failure: no candidate preparation or config change occurs.
 reset_fixture
