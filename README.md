@@ -30,13 +30,18 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 
 ## 隔离集成测试
 
-在**可销毁的 Debian 12/13 或 Ubuntu 22.04/24.04 测试虚拟机**中，以 root 执行：
+仅在**可销毁且有快照的 Debian 12/13 或 Ubuntu 22.04/24.04 测试虚拟机**中，以 root 执行：
 
-    bash tests/integration_debian_ubuntu.sh
+    ANQ_DISPOSABLE_VM=YES bash tests/integration_debian_ubuntu.sh
 
-该脚本会只读检查当前 sshd 配置，并在 /tmp 创建测试文件、归档及一个约 5 秒后执行的临时 systemd timer。它不会编辑 /etc/ssh、重载/重启 SSH，也不会更改防火墙或隧道服务。脚本结束会清理临时文件和测试 unit。
+需要预先安装 `openssh-server`、`openssh-client`、`sshpass`、`python3`、`systemd` 等依赖。脚本会：
+- 只读检查宿主机 sshd 配置，不重载宿主机 SSH；
+- 在 /tmp 建立测试归档，并通过真实 systemd transient timer 执行测试恢复；
+- 创建临时测试用户和独立的 loopback sshd（随机高端口，只监听 127.0.0.1）；
+- 临时设置 root 测试密码，测试 root 公钥成功、root 密码拒绝、普通测试用户密码成功；
+- 退出时尝试恢复 root 原密码哈希、删除测试用户、停止测试 sshd 和 systemd unit、清理临时文件。
 
-注意：该脚本只是 systemd/归档集成冒烟测试，不等于完整 SSH 远程认证测试，也不证明 ANQ 正式策略应用函数的全部回滚分支正确。不要在生产 VPS 上运行；应先在快照可恢复的独立测试 VM 中执行。
+**重要：** 该脚本会短暂更改测试虚拟机的 root 密码哈希，并创建临时用户；只允许在可销毁测试 VM 执行，绝不能在生产 VPS（包括实际运行 TDZ/SSS/SUI 的服务器）执行。异常断电或强制终止可能妨碍清理，因此先做快照。它验证的是隔离 sshd 实例，不会修改宿主机 /etc/ssh，也不证明 ANQ 正式策略应用函数的全部失败/回滚分支正确。
 
 ## 安装
     git clone https://github.com/zhgddm/anq.git
