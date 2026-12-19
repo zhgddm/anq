@@ -69,22 +69,22 @@ _anq_platform_audit() {
 
   echo
   echo '核心命令：'
-  _anq_platform_command_status 'Bash' bash yes
-  _anq_platform_command_status 'awk' awk yes
-  _anq_platform_command_status 'grep' grep yes
-  _anq_platform_command_status 'find' find yes
-  _anq_platform_command_status 'install' install yes
-  _anq_platform_command_status 'flock' flock yes
-  _anq_platform_command_status 'OpenSSH server (sshd)' sshd yes
-  _anq_platform_command_status 'Python 3' python3 yes
+  _anq_platform_command_status 'Bash' bash yes bash
+  _anq_platform_command_status 'awk' awk yes gawk
+  _anq_platform_command_status 'grep' grep yes grep
+  _anq_platform_command_status 'find' find yes findutils
+  _anq_platform_command_status 'install' install yes coreutils
+  _anq_platform_command_status 'flock' flock yes util-linux
+  _anq_platform_command_status 'OpenSSH server (sshd)' sshd yes openssh-server
+  _anq_platform_command_status 'Python 3' python3 yes python3
   echo
   echo '可选审计命令：'
-  _anq_platform_command_status 'iproute2 (ss)' ss no
-  _anq_platform_command_status 'UFW' ufw no
-  _anq_platform_command_status 'firewalld' firewall-cmd no
-  _anq_platform_command_status 'nftables' nft no
-  _anq_platform_command_status 'iptables' iptables no
-  _anq_platform_command_status 'Fail2ban' fail2ban-client no
+  _anq_platform_command_status 'iproute2 (ss)' ss no iproute2
+  _anq_platform_command_status 'UFW' ufw no ufw
+  _anq_platform_command_status 'firewalld' firewall-cmd no firewalld
+  _anq_platform_command_status 'nftables' nft no nftables
+  _anq_platform_command_status 'iptables' iptables no iptables
+  _anq_platform_command_status 'Fail2ban' fail2ban-client no fail2ban
   echo
   echo '说明：本检查只识别发行版、systemd 和命令是否存在；不安装依赖、不启停服务、不修改 SSH/防火墙/隧道配置。'
   echo '缺少核心命令时，相关功能应保持不可用；可选命令缺失只会限制对应审计能力。'
