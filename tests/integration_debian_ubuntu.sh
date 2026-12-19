@@ -18,6 +18,9 @@ install -d -m 0755 /run/sshd || fail "cannot prepare /run/sshd"
 for cmd in sshd systemctl systemd-run tar; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
 done
+
+sshd_bin="$(command -v sshd)"
+[[ "$sshd_bin" == /* ]] || fail "sshd path is not absolute: $sshd_bin"
 [[ "$(ps -p 1 -o comm= | tr -d ' ')" == systemd ]] || fail "PID 1 is not systemd; run in a systemd-enabled disposable VM"
 state="$(systemctl is-system-running 2>/dev/null || true)"
 deadline=$((SECONDS + 60))
