@@ -36,7 +36,6 @@ jobs:
           bash tests/test_ssh_transaction.sh
           bash tests/test_ssh_production_callbacks.sh
           bash tests/test_platform.sh
-          bash tests/test_sshd_config_matrix.sh
 
   distro-matrix:
     name: ${{ matrix.distro }} platform tests
@@ -78,6 +77,7 @@ jobs:
           bash -n lib/platform.sh
           bash -n tests/integration_debian_ubuntu.sh
           bash tests/test_platform.sh
+          bash tests/test_sshd_config_matrix.sh
       - name: Installer, firewall and Fail2ban tests
         working-directory: anq
         run: |
