@@ -207,18 +207,18 @@ _anq_prod_schedule() {
 set -Eeuo pipefail
 source "$ANQ_TXN_DIR/ssh_transaction.sh"
 _anq_timer_restore() {
-  tar -tzf "$ANQ_ARCHIVE" >/dev/null
-  tar -xzf "$ANQ_ARCHIVE" -C /
-  "$ANQ_SSHD_BIN" -t
+  tar -tzf "$ANQ_ARCHIVE" >/dev/null || return 1
+  tar -xzf "$ANQ_ARCHIVE" -C / || return 1
+  "$ANQ_SSHD_BIN" -t || return 1
   if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
-    systemctl reload ssh || systemctl restart ssh
+    systemctl reload ssh || systemctl restart ssh || return 1
   else
-    systemctl reload sshd || systemctl restart sshd
+    systemctl reload sshd || systemctl restart sshd || return 1
   fi
 }
 if ! _anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore; then
   if [[ "\$(cat -- "$ANQ_STATE" 2>/dev/null || true)" == rollback_failed ]]; then
-    retry_unit="$ANQ_UNIT-retry-\$(date +%s%N)-\$"
+    retry_unit="$ANQ_UNIT-retry-\$(date +%s%N)-\$\$"
     systemd-run --quiet --unit="\$retry_unit" --on-active=60s /bin/bash "\$0" ||
       echo "[严重] 回滚失败且无法安排重试；需要人工介入。" >&2
   fi
