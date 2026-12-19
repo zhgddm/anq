@@ -83,7 +83,7 @@ out="$(_anq_fw_listeners)"
 grep -Fq '0.0.0.0:22' <<<"$out" || { echo "FAIL: listening socket missing" >&2; exit 1; }
 
 out="$(_anq_fw_port_inventory)"
-grep -Fq 'tcp/443：发现 2 条监听记录' <<<"$out" || { echo "FAIL: duplicate TCP port hint missing" >&2; exit 1; }
+grep -Fq 'tcp/443：2 条监听记录' <<<"$out" || { echo "FAIL: duplicate TCP port hint missing" >&2; exit 1; }
 grep -Fq 'udp/53' <<<"$out" || { echo "FAIL: UDP listener missing from inventory" >&2; exit 1; }
 grep -Fq '需核对绑定地址' <<<"$out" || { echo "FAIL: duplicate port caution missing" >&2; exit 1; }
 
