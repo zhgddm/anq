@@ -15,7 +15,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 当前阶段：安装器事务、文件归属清单、Debian/Ubuntu 容器测试矩阵建设中；真实 VPS 端到端测试尚未开始。
 
 已实现：
-- 一级菜单动态显示 SSH 认证、root 公钥条目、Fail2ban 与防火墙检测状态；新增系统环境与依赖只读检查入口。
+- 一级菜单动态显示 SSH 认证、root 公钥条目、Fail2ban 与防火墙检测状态；新增系统环境与依赖只读检查入口，以及主机安全基线只读检查入口。
 - SSH、防爆破、防火墙二级菜单及返回逻辑。
 - 手机 SSH 公钥导入（格式校验、重复指纹检测、权限设置和原文件备份）。
 - root 仅密钥登录策略应用流程：通过事务协调器执行备份、180 秒自动回滚、候选配置检查、原子安装、有效配置验证、SSH 重载和二次会话确认；回滚服务与确认共用状态文件和 flock 锁；回滚失败时进入 rollback_failed 并尝试每 60 秒重试。
@@ -23,7 +23,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 公钥导入会拒绝 authorized_keys 符号链接/非普通文件，使用同目录临时文件与原子替换，避免覆盖硬链接指向的其他文件；原文件先备份。
 - 防火墙只读审计：查看 IPv4/IPv6 iptables 过滤链策略与端口/NAT 规则、nftables base chain/hook/policy 与 NAT 规则、本机 TCP/UDP 监听套接字；提供同协议同端口多监听提示，但不把多条记录直接判定为冲突；命令设有超时保护，不执行规则变更。
 - Fail2ban 审计与受控操作：检测服务与客户端响应，读取已加载 jail、各 jail 失败/封禁统计及封禁 IP，并执行 fail2ban-client -t 配置语法检查；新增运行时只读读取 jail 的 bantime、findtime、maxretry、ignoreip 参数，并预览 jail.local、fail2ban.local 与 jail.d/fail2ban.d 覆盖文件（跳过符号链接、非普通文件及超过 256 KiB 的文件；单文件最多显示 300 行）；支持对 /etc/fail2ban 下 fail2ban.local、jail.local、fail2ban.d/*.conf、jail.d/*.conf 普通覆盖文件创建 gzip 归档备份（不递归打包默认配置和其他目录；跳过符号链接/非普通覆盖文件；需输入 BACKUP FAIL2BAN，备份目录 0700、归档文件 0600、临时文件验证后原子发布）及只读列出备份、检查 gzip tar 目录完整性并显示 SHA-256；可选择备份并预览归档条目，拒绝绝对路径、路径穿越、目录外条目、重复路径、符号链接/硬链接/特殊文件成员及符号链接备份；预览仅列出 fail2ban.local、jail.local、fail2ban.d/*.conf、jail.d/*.conf 作为恢复候选，不覆盖默认配置和其他目录；新增受控恢复入口：仅替换归档中列出的普通覆盖文件，不删除归档中不存在的现有配置；恢复前暂存当前文件、逐文件同目录原子替换、执行 fail2ban-client -t，失败时回滚已替换文件并再次验证；使用 flock 防止 ANQ 恢复并发；每次原子替换前将 EXIST/NEW 意图写入权限为 0600 的日志并同步落盘；新增中断事务恢复入口，可在脚本被中断或 VPS 重启后按日志逆序恢复原配置；若回滚无法完成或验证仍失败，会保留权限为 0700 的事务目录及原配置快照供人工恢复；需要 root 和完整确认语句，不会自动重启 Fail2ban；新增受控 reload：要求 systemd 服务 active、客户端 ping 正常、读取当前 jail 列表成功、磁盘配置 `fail2ban-client -t` 通过，并输入 `RELOAD FAIL2BAN`；重载前展示当前运行 jail 与磁盘覆盖文件 SHA-256 指纹，明确这不是完整内存配置 diff；reload 后复查 ping 与 jail 状态，失败不自动 restart；与配置恢复共用 flock 锁；进程被强制终止或主机断电时仍不能保证自动回滚，因此应先确保有 VPS 快照/控制台；手动封禁/解封要求 jail 已加载、IP 格式有效、状态符合预期，并输入包含 jail 与 IP 的完整确认语句；封禁时会阻止封禁 SSH_CONNECTION 中识别到的当前 SSH 来源 IP，操作后复查 jail 状态。不会启停服务或修改 Fail2ban 配置。
-- 系统环境检查读取 `/etc/os-release`，识别 Debian 12/13、Ubuntu 22.04/24.04，显示 PID 1/systemd、systemd-run、SSH 服务状态及 SSH、Python、flock 等核心命令和防火墙/Fail2ban 可选命令是否存在；缺少命令时提示 Debian/Ubuntu 对应软件包名称，但不执行 apt 安装、不启停服务、不修改系统配置。\n- 防火墙菜单目前提供只读审计，不编辑或清空规则。Fail2ban 菜单包含只读检查，以及必须逐项完整确认的手动封禁/解封、覆盖配置备份/恢复和受控 reload；不会自动执行这些变更，也不会自动 restart。
+- 主机安全基线检查（只读）：列出 UID 0 账号并提示额外 UID 0 账号；仅显示空密码字段账号名称、不读取或输出密码哈希；检查 passwd/shadow/group/gshadow 文件权限；读取 sshd `-T` 有效参数并提示 root 密码登录、空密码认证等明显风险；统计最近 24 小时 SSH 认证失败事件数量，不输出来源 IP。全程不修改账号、文件、服务或防火墙；全局 `PasswordAuthentication yes` 会作为提示而非直接判定风险，以保留普通 SSH 隧道账号密码登录。\n- 系统环境检查读取 `/etc/os-release`，识别 Debian 12/13、Ubuntu 22.04/24.04，显示 PID 1/systemd、systemd-run、SSH 服务状态及 SSH、Python、flock 等核心命令和防火墙/Fail2ban 可选命令是否存在；缺少命令时提示 Debian/Ubuntu 对应软件包名称，但不执行 apt 安装、不启停服务、不修改系统配置。\n- 防火墙菜单目前提供只读审计，不编辑或清空规则。Fail2ban 菜单包含只读检查，以及必须逐项完整确认的手动封禁/解封、覆盖配置备份/恢复和受控 reload；不会自动执行这些变更，也不会自动 restart。
 
 限制：
 - 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。GitHub Actions 已执行 shell 语法检查、安装/卸载隔离测试、SSH 事务测试、防火墙审计测试、Fail2ban 审计测试，以及安装器故障注入测试；另增加 Debian 12/13、Ubuntu 22.04/24.04 容器矩阵，对系统识别、安装器和审计测试进行跨发行版验证。容器测试不等于真实 systemd timer 或远程 SSH 登录已验证；发行版矩阵使用真实 `sshd -t` / `sshd -T -C` 检查 ANQ 候选配置，验证 root 策略覆盖和普通用户密码认证配置保持不变。另增加 Ubuntu 22.04/24.04 一次性 GitHub VM 集成任务，尝试验证真实 systemd transient timer、隔离 loopback sshd、临时 UID 0 测试账号的公钥登录/密码拒绝及普通测试账号密码登录；该任务不改 VM 的 `/etc/ssh`、root 密码或主 SSH 服务。
@@ -40,12 +40,12 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 
 需要预先安装 `openssh-server`、`openssh-client`、`sshpass`、`python3`、`systemd` 等依赖。脚本会：
 - 只读检查宿主机 sshd 配置，不重载宿主机 SSH；
-- 在 /tmp 建立测试归档，并通过真实 systemd transient timer 执行测试恢复；
+- 在 /run 下建立测试归档，并通过真实 systemd transient timer 执行测试恢复；
 - 创建临时测试用户和独立 loopback sshd（随机高端口，只监听 127.0.0.1），用临时密钥验证 root 公钥登录；
 - 通过独立 sshd 的有效配置确认 root 使用 prohibit-password 策略，并实际验证普通测试用户密码登录；
 - 退出时删除临时测试用户、停止测试 sshd 和 systemd unit、清理临时文件。
 
-**重要：** 当前脚本不读取、不修改或恢复宿主机 root 密码，也不修改宿主机 /etc/ssh 或重载宿主机 SSH 服务。它仍会创建临时系统用户、启动 loopback 测试 sshd 和 systemd transient timer，因此仍只允许在可销毁测试 VM 执行，绝不能在生产 VPS 执行。root 密码拒绝通过 OpenSSH 的有效策略配置验证，而不是通过修改宿主机 root 密码实测。它也不证明 ANQ 正式策略应用函数的全部失败/回滚分支正确。
+**重要：** 当前脚本不读取、不修改或恢复宿主机 root 密码，也不修改宿主机 /etc/ssh 或重载宿主机 SSH 服务。它仍会创建临时系统用户、启动 loopback 测试 sshd 和 systemd transient timer，因此仍只允许在可销毁测试 VM 执行，绝不能在生产 VPS 执行。root 等价权限通过临时 UID 0 测试别名账号验证，不修改宿主机 root 密码。它也不证明 ANQ 正式策略应用函数的全部失败/回滚分支正确。
 ## 安装
     git clone https://github.com/zhgddm/anq.git
     cd anq
