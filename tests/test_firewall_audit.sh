@@ -56,7 +56,11 @@ RULES
 SH
 cat > "$work/bin/ss" <<'SH'
 #!/usr/bin/env bash
-printf '%s\n' 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((sshd,pid=1,fd=3))'
+printf '%s\n' \
+  'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((sshd,pid=1,fd=3))' \
+  'tcp LISTEN 0 128 127.0.0.1:443 0.0.0.0:* users:((haproxy,pid=2,fd=4))' \
+  'tcp LISTEN 0 128 0.0.0.0:443 0.0.0.0:* users:((nginx,pid=3,fd=5))' \
+  'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:((dns,pid=4,fd=6))'
 SH
 chmod +x "$work/bin/"*
 
@@ -78,4 +82,9 @@ grep -Fq 'ip6tables-save NAT 规则' <<<"$out" || { echo "FAIL: IPv6 NAT section
 out="$(_anq_fw_listeners)"
 grep -Fq '0.0.0.0:22' <<<"$out" || { echo "FAIL: listening socket missing" >&2; exit 1; }
 
-echo "PASS: read-only firewall audit parses IPv4/IPv6 filter and NAT rules, nftables and listeners"
+out="$(_anq_fw_port_inventory)"
+grep -Fq 'tcp/443：发现 2 条监听记录' <<<"$out" || { echo "FAIL: duplicate TCP port hint missing" >&2; exit 1; }
+grep -Fq 'udp/53' <<<"$out" || { echo "FAIL: UDP listener missing from inventory" >&2; exit 1; }
+grep -Fq '需核对绑定地址' <<<"$out" || { echo "FAIL: duplicate port caution missing" >&2; exit 1; }
+
+echo "PASS: read-only firewall audit parses IPv4/IPv6 filter and NAT rules, nftables, listeners and duplicate-port hints"
