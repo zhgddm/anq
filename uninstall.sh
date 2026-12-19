@@ -16,6 +16,10 @@ for dir in "$INSTALL_DIR" "$BIN_DIR"; do
     exit 1
   fi
 done
+if [[ -L "$INSTALL_DIR/lib" || ( -e "$INSTALL_DIR/lib" && ! -d "$INSTALL_DIR/lib" ) ]]; then
+  echo "模块目录不是安全的普通目录，拒绝卸载：$INSTALL_DIR/lib" >&2
+  exit 1
+fi
 
 # Only paths owned by the current ANQ installer are eligible for removal.
 owned_files=(
