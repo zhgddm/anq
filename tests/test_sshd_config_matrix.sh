@@ -53,8 +53,11 @@ new_root="$(effective "$ANQ_CANDIDATE" root)" || fail "cannot read candidate roo
 base_tunnel="$(effective default anq-compat)" || fail "cannot read baseline ordinary-user configuration"
 new_tunnel="$(effective "$ANQ_CANDIDATE" anq-compat)" || fail "cannot read candidate ordinary-user configuration"
 
-[[ "$(value "$new_root" permitrootlogin)" == prohibit-password ]] ||
+if [[ "$(value "$new_root" permitrootlogin)" != prohibit-password ]]; then
+  printf 'DEBUG candidate=%s baseline=%s file=%s\\n' "$(value "$new_root" permitrootlogin)" "$(value "$base_root" permitrootlogin)" "$ANQ_CANDIDATE" >&2
+  sed -n '1,18p' "$ANQ_CANDIDATE" >&2
   fail "candidate did not enforce PermitRootLogin prohibit-password"
+fi
 [[ "$(value "$new_root" pubkeyauthentication)" == "$(value "$base_root" pubkeyauthentication)" ]] ||
   fail "candidate unexpectedly changed root PubkeyAuthentication"
 [[ "$(value "$new_root" authenticationmethods)" == "$(value "$base_root" authenticationmethods)" ]] ||
