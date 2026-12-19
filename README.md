@@ -12,10 +12,10 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 ## 当前状态
 这是 ANQ 的重建起始版本，不是旧仓库代码恢复。旧代码已删除；本仓库中的实现将逐步重新编写并测试。
 
-当前阶段：安装器事务、文件归属清单与升级/卸载一致性测试中；真实 VPS 端到端测试尚未开始。
+当前阶段：安装器事务、文件归属清单、Debian/Ubuntu 容器测试矩阵建设中；真实 VPS 端到端测试尚未开始。
 
 已实现：
-- 一级菜单动态显示 SSH 认证、root 公钥条目、Fail2ban 与防火墙检测状态。
+- 一级菜单动态显示 SSH 认证、root 公钥条目、Fail2ban 与防火墙检测状态；新增系统环境与依赖只读检查入口。
 - SSH、防爆破、防火墙二级菜单及返回逻辑。
 - 手机 SSH 公钥导入（格式校验、重复指纹检测、权限设置和原文件备份）。
 - root 仅密钥登录策略应用流程：通过事务协调器执行备份、180 秒自动回滚、候选配置检查、原子安装、有效配置验证、SSH 重载和二次会话确认；回滚服务与确认共用状态文件和 flock 锁；回滚失败时进入 rollback_failed 并尝试每 60 秒重试。
@@ -23,10 +23,10 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 公钥导入会拒绝 authorized_keys 符号链接/非普通文件，使用同目录临时文件与原子替换，避免覆盖硬链接指向的其他文件；原文件先备份。
 - 防火墙只读审计：查看 IPv4/IPv6 iptables 过滤链策略与端口/NAT 规则、nftables base chain/hook/policy 与 NAT 规则、本机 TCP/UDP 监听套接字；提供同协议同端口多监听提示，但不把多条记录直接判定为冲突；命令设有超时保护，不执行规则变更。
 - Fail2ban 审计与受控操作：检测服务与客户端响应，读取已加载 jail、各 jail 失败/封禁统计及封禁 IP，并执行 fail2ban-client -t 配置语法检查；新增运行时只读读取 jail 的 bantime、findtime、maxretry、ignoreip 参数，并预览 jail.local、fail2ban.local 与 jail.d/fail2ban.d 覆盖文件（跳过符号链接、非普通文件及超过 256 KiB 的文件；单文件最多显示 300 行）；支持对 /etc/fail2ban 下 fail2ban.local、jail.local、fail2ban.d/*.conf、jail.d/*.conf 普通覆盖文件创建 gzip 归档备份（不递归打包默认配置和其他目录；跳过符号链接/非普通覆盖文件；需输入 BACKUP FAIL2BAN，备份目录 0700、归档文件 0600、临时文件验证后原子发布）及只读列出备份、检查 gzip tar 目录完整性并显示 SHA-256；可选择备份并预览归档条目，拒绝绝对路径、路径穿越、目录外条目、重复路径、符号链接/硬链接/特殊文件成员及符号链接备份；预览仅列出 fail2ban.local、jail.local、fail2ban.d/*.conf、jail.d/*.conf 作为恢复候选，不覆盖默认配置和其他目录；新增受控恢复入口：仅替换归档中列出的普通覆盖文件，不删除归档中不存在的现有配置；恢复前暂存当前文件、逐文件同目录原子替换、执行 fail2ban-client -t，失败时回滚已替换文件并再次验证；使用 flock 防止 ANQ 恢复并发；每次原子替换前将 EXIST/NEW 意图写入权限为 0600 的日志并同步落盘；新增中断事务恢复入口，可在脚本被中断或 VPS 重启后按日志逆序恢复原配置；若回滚无法完成或验证仍失败，会保留权限为 0700 的事务目录及原配置快照供人工恢复；需要 root 和完整确认语句，不会自动重启 Fail2ban；新增受控 reload：要求 systemd 服务 active、客户端 ping 正常、读取当前 jail 列表成功、磁盘配置 `fail2ban-client -t` 通过，并输入 `RELOAD FAIL2BAN`；重载前展示当前运行 jail 与磁盘覆盖文件 SHA-256 指纹，明确这不是完整内存配置 diff；reload 后复查 ping 与 jail 状态，失败不自动 restart；与配置恢复共用 flock 锁；进程被强制终止或主机断电时仍不能保证自动回滚，因此应先确保有 VPS 快照/控制台；手动封禁/解封要求 jail 已加载、IP 格式有效、状态符合预期，并输入包含 jail 与 IP 的完整确认语句；封禁时会阻止封禁 SSH_CONNECTION 中识别到的当前 SSH 来源 IP，操作后复查 jail 状态。不会启停服务或修改 Fail2ban 配置。
-- 防火墙菜单目前提供只读审计，不编辑或清空规则。Fail2ban 菜单包含只读检查，以及必须逐项完整确认的手动封禁/解封、覆盖配置备份/恢复和受控 reload；不会自动执行这些变更，也不会自动 restart。
+- 系统环境检查读取 `/etc/os-release`，识别 Debian 12/13、Ubuntu 22.04/24.04，显示 PID 1/systemd 状态及 SSH、Python、flock 等核心命令和防火墙/Fail2ban 可选命令是否存在；不执行 apt 安装、不启停服务、不修改系统配置。\n- 防火墙菜单目前提供只读审计，不编辑或清空规则。Fail2ban 菜单包含只读检查，以及必须逐项完整确认的手动封禁/解封、覆盖配置备份/恢复和受控 reload；不会自动执行这些变更，也不会自动 restart。
 
 限制：
-- 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。GitHub Actions 已执行 shell 语法检查、安装/卸载隔离测试、SSH 事务测试、防火墙审计测试、Fail2ban 审计测试，以及安装器故障注入测试；这不等于真实 systemd timer 或远程 SSH 登录已验证。
+- 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。GitHub Actions 已执行 shell 语法检查、安装/卸载隔离测试、SSH 事务测试、防火墙审计测试、Fail2ban 审计测试，以及安装器故障注入测试；另增加 Debian 12/13、Ubuntu 22.04/24.04 容器矩阵，对系统识别、安装器和审计测试进行跨发行版验证。容器测试不等于真实 systemd timer 或远程 SSH 登录已验证。
 - 公钥条目存在不等于密钥登录已验证成功。
 - root 策略应用前必须指定真实隧道账号；若该账号密码认证不是 yes，程序会拒绝修改。
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
