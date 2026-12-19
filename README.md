@@ -28,6 +28,16 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
 - 目前尚未实现完整防火墙规则编辑、Fail2ban 配置管理和完整跨版本 CI。
 
+## 隔离集成测试
+
+在**可销毁的 Debian 12/13 或 Ubuntu 22.04/24.04 测试虚拟机**中，以 root 执行：
+
+    bash tests/integration_debian_ubuntu.sh
+
+该脚本会只读检查当前 sshd 配置，并在 /tmp 创建测试文件、归档及一个约 5 秒后执行的临时 systemd timer。它不会编辑 /etc/ssh、重载/重启 SSH，也不会更改防火墙或隧道服务。脚本结束会清理临时文件和测试 unit。
+
+注意：该脚本只是 systemd/归档集成冒烟测试，不等于完整 SSH 远程认证测试，也不证明 ANQ 正式策略应用函数的全部回滚分支正确。不要在生产 VPS 上运行；应先在快照可恢复的独立测试 VM 中执行。
+
 ## 安装
     git clone https://github.com/zhgddm/anq.git
     cd anq
