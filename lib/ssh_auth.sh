@@ -230,7 +230,14 @@ if ! _anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore; then
 fi
 EOF
   chmod 0700 "$rollback_script" || return 1
-  systemd-run --quiet --unit="$ANQ_UNIT" --on-active=180s /bin/bash "$rollback_script"
+  if systemd-run --quiet --unit="$ANQ_UNIT" --on-active=180s /bin/bash "$rollback_script"; then
+    return 0
+  fi
+  # If systemd accepted the unit but the client reported failure, a queued
+  # service must see a terminal state and become a no-op.
+  _anq_state_write "$ANQ_STATE" aborted || true
+  systemctl stop "$ANQ_UNIT.timer" 2>/dev/null || true
+  return 1
 }
 _anq_prod_prepare() {
   ANQ_TMP="$(mktemp)" || return 1
