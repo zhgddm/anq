@@ -25,6 +25,16 @@ if [[ -L "$BIN_DIR" || ( -e "$BIN_DIR" && ! -d "$BIN_DIR" ) ]]; then
   echo "命令目录不是安全的普通目录，拒绝继续：$BIN_DIR" >&2
   exit 1
 fi
+for dir in "$INSTALL_DIR/lib" "$INSTALL_DIR/logs" "$INSTALL_DIR/backups"; do
+  if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
+    echo "安装子目录不是安全的普通目录，拒绝继续：$dir" >&2
+    exit 1
+  fi
+done
+if [[ -e "$INSTALL_DIR/menu.sh" && ( -L "$INSTALL_DIR/menu.sh" || ! -f "$INSTALL_DIR/menu.sh" ) ]]; then
+  echo "现有菜单目标不是普通文件或是符号链接，拒绝覆盖：$INSTALL_DIR/menu.sh" >&2
+  exit 1
+fi
 if [[ -e "$LAUNCHER" && ( -L "$LAUNCHER" || ! -f "$LAUNCHER" ) ]]; then
   echo "现有启动命令不是普通文件或是符号链接，拒绝覆盖：$LAUNCHER" >&2
   exit 1
@@ -36,6 +46,14 @@ while IFS= read -r -d '' file; do
     exit 1
   }
 done < <(find "$SOURCE_DIR/lib" -type f -print0)
+while IFS= read -r -d '' file; do
+  rel="${file#"$SOURCE_DIR"/}"
+  target="$INSTALL_DIR/$rel"
+  if [[ -e "$target" && ( -L "$target" || ! -f "$target" ) ]]; then
+    echo "现有模块目标不是普通文件或是符号链接，拒绝覆盖：$target" >&2
+    exit 1
+  fi
+done < <(find "$SOURCE_DIR/lib" -type f -print0)
 
 install -d -m 0755 "$INSTALL_DIR" "$INSTALL_DIR/lib" "$INSTALL_DIR/logs" "$INSTALL_DIR/backups" "$BIN_DIR"
 install -m 0755 "$SOURCE_DIR/menu.sh" "$INSTALL_DIR/menu.sh"
@@ -45,7 +63,7 @@ while IFS= read -r -d '' file; do
 done < <(find "$SOURCE_DIR/lib" -type f -print0)
 
 tmp="$(mktemp "$BIN_DIR/.anq.XXXXXX")"
-cleanup() { [[ -n "${tmp:-}" ]] && rm -f -- "$tmp"; }
+cleanup() { [[ -n "${tmp:-}" ]] && rm -f -- "$tmp" || true; }
 trap cleanup EXIT
 cat > "$tmp" <<EOF
 #!/usr/bin/env bash
