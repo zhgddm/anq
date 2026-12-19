@@ -32,6 +32,21 @@ if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/linked-bin" bash "$src/ins
 fi
 [[ ! -e "$work/unsafe-target/payload" ]] || { echo "FAIL: symlink launcher target was modified" >&2; exit 1; }
 
+
+# A nested module directory symlink must be rejected before writing outside the install tree.
+mkdir -p "$src/lib/plugins" "$work/opt/anq/lib"
+printf '# nested module\n' > "$src/lib/plugins/nested.sh"
+mkdir -p "$work/nested-external"
+printf 'external sentinel\n' > "$work/nested-external/nested.sh"
+ln -s "$work/nested-external" "$work/opt/anq/lib/plugins"
+if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted symlinked nested module directory" >&2; exit 1
+fi
+[[ "$(cat "$work/nested-external/nested.sh")" == "external sentinel" ]] || {
+  echo "FAIL: installer modified file through nested module symlink" >&2; exit 1;
+}
+rm -f "$work/opt/anq/lib/plugins"
+
 rm -rf "$work/opt/anq/lib"
 ln -s "$work/unsafe-target" "$work/opt/anq/lib"
 if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/install.sh" >/dev/null 2>&1; then
