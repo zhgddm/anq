@@ -134,37 +134,90 @@ _anq_require_root() {
 }
 
 ssh_import_root_key() {
-  local key tmp fingerprint auth backup
+  local key tmp fingerprint auth backup sshdir backup_root backup_dir new_auth fp
   _anq_require_root || return 1
   command -v ssh-keygen >/dev/null 2>&1 || { echo "[错误] 缺少 ssh-keygen。"; return 1; }
   echo "请粘贴手机生成的完整 SSH 公钥（单行，通常以 ssh-ed25519 或 ssh-rsa 开头）。"
   read -r -p "公钥: " key
   [[ -n "$key" ]] || { echo "未输入公钥。"; return 1; }
-  tmp="$(mktemp)"
-  printf '%s\n' "$key" > "$tmp"
+
+  tmp="$(mktemp)" || return 1
+  if ! printf '%s\n' "$key" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
   if ! fingerprint="$(ssh-keygen -lf "$tmp" 2>/dev/null)"; then
-    rm -f "$tmp"
+    rm -f -- "$tmp"
     echo "[错误] 公钥格式无效，未修改任何文件。"
     return 1
   fi
-  auth="/root/.ssh/authorized_keys"
-  install -d -o root -g root -m 0700 /root/.ssh
-  if [[ -e "$auth" ]]; then
-    backup="/opt/anq/backups/root-authorized_keys.$(date +%Y%m%d-%H%M%S)"
-    install -D -o root -g root -m 0600 "$auth" "$backup"
+
+  sshdir="/root/.ssh"
+  auth="$sshdir/authorized_keys"
+  if [[ -L /root/.ssh || ( -e /root/.ssh && ! -d /root/.ssh ) ]]; then
+    rm -f -- "$tmp"
+    echo "[阻止] /root/.ssh 是符号链接或非目录；未修改任何文件。"
+    return 1
   fi
-  if [[ -f "$auth" ]] && ssh-keygen -lf "$auth" 2>/dev/null | awk -v fp="$(awk '{print $2}' <<<"$fingerprint")" '$2==fp {found=1} END{exit !found}'; then
-    rm -f "$tmp"
+  install -d -o root -g root -m 0700 "$sshdir" || { rm -f -- "$tmp"; return 1; }
+  chown root:root "$sshdir" && chmod 0700 "$sshdir" || { rm -f -- "$tmp"; return 1; }
+
+  if [[ -L "$auth" || ( -e "$auth" && ! -f "$auth" ) ]]; then
+    rm -f -- "$tmp"
+    echo "[阻止] authorized_keys 是符号链接或非普通文件；未修改任何文件。"
+    return 1
+  fi
+
+  fp="$(awk '{print $2}' <<<"$fingerprint")"
+  if [[ -f "$auth" ]] && ssh-keygen -lf "$auth" 2>/dev/null |
+      awk -v fp="$fp" '$2==fp {found=1} END{exit !found}'; then
+    rm -f -- "$tmp"
     echo "[提示] 该公钥指纹已存在，没有重复添加。"
     return 0
   fi
-  touch "$auth"
-  cat "$tmp" >> "$auth"
-  rm -f "$tmp"
-  chown root:root "$auth"
-  chmod 0600 "$auth"
+
+  backup_root="/opt/anq"
+  backup_dir="$backup_root/backups"
+  if [[ -L "$backup_root" || ( -e "$backup_root" && ! -d "$backup_root" ) ||
+        -L "$backup_dir" || ( -e "$backup_dir" && ! -d "$backup_dir" ) ]]; then
+    rm -f -- "$tmp"
+    echo "[阻止] 备份路径存在符号链接或非目录；未修改 authorized_keys。"
+    return 1
+  fi
+  install -d -o root -g root -m 0700 "$backup_dir" || { rm -f -- "$tmp"; return 1; }
+  chown root:root "$backup_dir" && chmod 0700 "$backup_dir" || { rm -f -- "$tmp"; return 1; }
+
+  if [[ -f "$auth" ]]; then
+    backup="$backup_dir/root-authorized_keys.$(date +%Y%m%d-%H%M%S)-$$"
+    if ! install -o root -g root -m 0600 "$auth" "$backup"; then
+      rm -f -- "$tmp"
+      echo "[错误] 无法备份现有 authorized_keys；未修改原文件。"
+      return 1
+    fi
+  fi
+
+  # Build a new regular file in the same directory and rename it over the
+  # destination. This avoids following a hard-linked authorized_keys inode.
+  new_auth="$(mktemp "$sshdir/.authorized_keys.anq.XXXXXX")" || {
+    rm -f -- "$tmp"
+    return 1
+  }
+  if [[ -f "$auth" ]] && ! cat -- "$auth" > "$new_auth"; then
+    rm -f -- "$tmp" "$new_auth"
+    return 1
+  fi
+  if ! cat -- "$tmp" >> "$new_auth" ||
+     ! chown root:root "$new_auth" ||
+     ! chmod 0600 "$new_auth" ||
+     ! mv -f -- "$new_auth" "$auth"; then
+    rm -f -- "$tmp" "$new_auth"
+    echo "[错误] 原子写入失败；原 authorized_keys 保持不变。"
+    return 1
+  fi
+  rm -f -- "$tmp"
   echo "[完成] 公钥已加入 root authorized_keys。"
   echo "指纹：$fingerprint"
+  [[ -z "$backup" ]] || echo "原文件备份：$backup"
   echo "[重要] 现在请另开一个 SSH 会话，用该密钥实际登录 root；不要关闭当前会话。"
 }
 
