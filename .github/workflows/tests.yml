@@ -1,0 +1,23 @@
+name: ANQ shell tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  shell-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Syntax checks
+        run: |
+          bash -n menu.sh
+          bash -n install.sh
+          bash -n lib/ssh_auth.sh
+          bash -n lib/ssh_transaction.sh
+      - name: Static and fault-injection tests
+        run: bash tests/test_ssh_auth.sh
