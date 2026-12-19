@@ -61,12 +61,12 @@ fi
 manifest_dir="$work/manifest-install"
 manifest_bin="$work/manifest-bin"
 mkdir -p "$manifest_dir/lib/plugins" "$manifest_dir/logs" "$manifest_bin"
-printf 'menu\\n' > "$manifest_dir/menu.sh"
-printf 'registered future module\\n' > "$manifest_dir/lib/plugins/future.sh"
-printf 'unregistered user file\\n' > "$manifest_dir/lib/user-data.txt"
-printf 'menu.sh\\nlib/plugins/future.sh\\n' > "$manifest_dir/.anq-manifest"
-printf 'launcher\\n' > "$manifest_bin/anq"
-printf 'UNINSTALL ANQ\\n' | ANQ_INSTALL_DIR="$manifest_dir" ANQ_BIN_DIR="$manifest_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null
+printf 'menu\n' > "$manifest_dir/menu.sh"
+printf 'registered future module\n' > "$manifest_dir/lib/plugins/future.sh"
+printf 'unregistered user file\n' > "$manifest_dir/lib/user-data.txt"
+printf 'menu.sh\nlib/plugins/future.sh\n' > "$manifest_dir/.anq-manifest"
+printf 'launcher\n' > "$manifest_bin/anq"
+printf 'UNINSTALL ANQ\n' | ANQ_INSTALL_DIR="$manifest_dir" ANQ_BIN_DIR="$manifest_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null
 [[ ! -e "$manifest_dir/menu.sh" && ! -e "$manifest_dir/lib/plugins/future.sh" && ! -e "$manifest_bin/anq" ]] || {
   echo "FAIL: manifest uninstall left registered program files" >&2; exit 1;
 }
@@ -78,10 +78,10 @@ printf 'UNINSTALL ANQ\\n' | ANQ_INSTALL_DIR="$manifest_dir" ANQ_BIN_DIR="$manife
 bad_dir="$work/bad-manifest-install"
 bad_bin="$work/bad-manifest-bin"
 mkdir -p "$bad_dir/lib" "$bad_bin"
-printf 'protected menu\\n' > "$bad_dir/menu.sh"
-printf '../outside\\n' > "$bad_dir/.anq-manifest"
-printf 'launcher\\n' > "$bad_bin/anq"
-if printf 'UNINSTALL ANQ\\n' | ANQ_INSTALL_DIR="$bad_dir" ANQ_BIN_DIR="$bad_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null 2>&1; then
+printf 'protected menu\n' > "$bad_dir/menu.sh"
+printf '../outside\n' > "$bad_dir/.anq-manifest"
+printf 'launcher\n' > "$bad_bin/anq"
+if printf 'UNINSTALL ANQ\n' | ANQ_INSTALL_DIR="$bad_dir" ANQ_BIN_DIR="$bad_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null 2>&1; then
   echo "FAIL: uninstaller accepted path traversal manifest" >&2; exit 1
 fi
 [[ -f "$bad_dir/menu.sh" && -f "$bad_bin/anq" ]] || {
