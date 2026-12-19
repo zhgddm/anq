@@ -105,7 +105,7 @@ fi
 }
 # Production transaction callbacks must have exactly one definition; Bash otherwise silently overrides earlier bodies.
 for fn in _anq_prod_backup _anq_prod_schedule _anq_prod_prepare _anq_prod_install _anq_prod_validate _anq_prod_reload _anq_prod_restore _anq_prod_rollback _anq_prod_cancel _anq_prod_confirm; do
-  count="$(grep -Ec "^${fn//_/\\_}\\(\\) \\{" "$LIB" || true)"
+  count="$(grep -Fc "${fn}() {" "$LIB" || true)"
   [[ "$count" == 1 ]] || {
     echo "FAIL: expected exactly one definition of $fn, found ${count:-0}" >&2
     exit 1
