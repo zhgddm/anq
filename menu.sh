@@ -80,13 +80,17 @@ fail2ban_menu() {
     echo "1. 查看服务与客户端状态"
     echo "2. 查看已加载 jail 与封禁统计"
     echo "3. 检查配置文件与语法"
-    echo "只读说明：不会封禁/解封 IP，不会启停服务，也不会修改配置。"
+    echo "4. 手动封禁 IP（双重确认）"
+    echo "5. 手动解封 IP（双重确认）"
+    echo "说明：1-3 只读；4-5 需输入完整确认语句才执行封禁/解封。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
     case "$choice" in
       1) _anq_fail2ban_overview; pause ;;
       2) _anq_fail2ban_jails; pause ;;
       3) _anq_fail2ban_config_audit; pause ;;
+      4) _anq_fail2ban_change_ban banip || true; pause ;;
+      5) _anq_fail2ban_change_ban unbanip || true; pause ;;
       0) return ;;
       *) echo "无效选项"; sleep 1 ;;
     esac
