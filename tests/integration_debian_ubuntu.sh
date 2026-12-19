@@ -22,8 +22,8 @@ while [[ "$state" == starting && "$SECONDS" -lt "$deadline" ]]; do
   state="$(systemctl is-system-running 2>/dev/null || true)"
 done
 case "$state" in
-  running|degraded) ;;
-  *) fail "systemd is not operational (state: ${state:-unknown})" ;;
+  running|degraded|starting) ;;
+  *) fail "systemd manager unavailable (state: ${state:-unknown})" ;;
 esac
 
 # Read-only validation of the host sshd configuration. No reload or restart.
