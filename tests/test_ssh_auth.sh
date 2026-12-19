@@ -29,7 +29,7 @@ grep -Fq 'PermitRootLogin prohibit-password' "$LIB" || {
   echo "FAIL: root-only key policy directive missing" >&2
   exit 1
 }
-grep -Fq 'ANQ_TXN_ID="ssh-root-policy-$(date +%s%N)-$"' "$LIB" || {
+grep -Fq 'ANQ_TXN_ID="ssh-root-policy-$(date +%s%N)-$$"' "$LIB" || {
   echo "FAIL: rollback systemd unit name must end with a numeric shell PID, not a literal dollar sign" >&2
   exit 1
 }
