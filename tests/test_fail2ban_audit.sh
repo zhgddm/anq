@@ -268,6 +268,7 @@ grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: interrupted recovery 
 echo "PASS: journal recovery restores original files and removes transaction-created files"
 
 # Guarded reload: syntax failures and missing confirmation must never issue reload.
+mkdir -p "$backup_dir"
 : > "$F2B_CALL_LOG"
 if F2B_TEST_CONFIG_FAIL_ALWAYS=1 ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_reload <<< "RELOAD FAIL2BAN"; then
   echo "FAIL: reload proceeded despite invalid configuration" >&2; exit 1
