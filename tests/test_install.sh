@@ -136,4 +136,31 @@ txn_dir="$(find "$failed_install" -maxdepth 1 -type d -name '.anq-install.*' -pr
   echo "FAIL: preserved rollback snapshot has unexpected content" >&2; exit 1;
 }
 
+
+# A snapshot-copy failure must abort before publishing and clean its private transaction directory.
+snapshot_install="$work/snapshot-failed/opt/anq"
+snapshot_bin="$work/snapshot-failed/bin"
+snapshot_mock="$work/snapshot-failed/mock-bin"
+mkdir -p "$snapshot_install/lib" "$snapshot_bin" "$snapshot_mock"
+printf 'snapshot old menu\n' > "$snapshot_install/menu.sh"
+printf 'snapshot old module\n' > "$snapshot_install/lib/test.sh"
+printf 'snapshot old launcher\n' > "$snapshot_bin/anq"
+cat > "$snapshot_mock/cp" <<'MOCK'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  [[ "$arg" == */previous/* ]] && exit 75
+done
+exec /bin/cp "$@"
+MOCK
+chmod +x "$snapshot_mock/cp"
+if PATH="$snapshot_mock:$PATH" ANQ_INSTALL_DIR="$snapshot_install" ANQ_BIN_DIR="$snapshot_bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer ignored snapshot-copy failure" >&2; exit 1
+fi
+[[ "$(cat "$snapshot_install/menu.sh")" == "snapshot old menu" && "$(cat "$snapshot_install/lib/test.sh")" == "snapshot old module" && "$(cat "$snapshot_bin/anq")" == "snapshot old launcher" ]] || {
+  echo "FAIL: snapshot failure changed a live installation file" >&2; exit 1;
+}
+if find "$snapshot_install" -maxdepth 1 -name '.anq-install.*' -print -quit | grep -q .; then
+  echo "FAIL: snapshot failure left a transaction directory" >&2; exit 1
+fi
+
 echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
