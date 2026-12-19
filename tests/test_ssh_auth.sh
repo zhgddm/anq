@@ -109,6 +109,8 @@ ssh_fixture="$test_dir/ssh-layout"
 mkdir -p "$ssh_fixture/sshd_config.d/nested"
 printf 'Include %s/sshd_config.d/*.conf\n' "$ssh_fixture" > "$ssh_fixture/sshd_config"
 printf 'PasswordAuthentication yes\n' > "$ssh_fixture/sshd_config.d/10-auth.conf"
+printf 'Include nested/*.conf\n' >> "$ssh_fixture/sshd_config.d/10-auth.conf"
+printf 'Match User client-only\nInclude /tmp/client-ssh-config.conf\n' > "$ssh_fixture/ssh_config"
 printf 'PermitRootLogin yes\n' > "$ssh_fixture/sshd_config.d/nested/20-root.conf"
 # Host-key symlinks are not sshd config inputs and must not cause a false rejection.
 printf 'fixture host key\n' > "$ssh_fixture/host-key-source"
