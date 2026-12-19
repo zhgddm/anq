@@ -164,6 +164,24 @@ grep -Fq '文件超过 300 行，仅显示前 300 行' <<<"$out" || { echo "FAIL
 [[ "$out" != *'LINE_301'* ]] || { echo "FAIL: preview exceeded 300-line cap" >&2; exit 1; }
 echo "PASS: config preview enforces file-size and line-count limits"
 
+# Confirmed config backup is isolated, private, validated, and non-destructive.
+backup_dir="$work/fail2ban-backups"
+if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_create <<< 'wrong'; then
+  echo "FAIL: backup accepted an incorrect confirmation" >&2; exit 1
+fi
+[[ ! -e "$backup_dir"/fail2ban-*.tar.gz ]] || { echo "FAIL: incorrect confirmation created an archive" >&2; exit 1; }
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_create <<< 'BACKUP FAIL2BAN')"
+grep -Fq '备份创建成功：' <<<"$out" || { echo "FAIL: confirmed backup was not created" >&2; exit 1; }
+archive=( "$backup_dir"/fail2ban-*.tar.gz )
+[[ "${#archive[@]}" -eq 1 && -f "${archive[0]}" && ! -L "${archive[0]}" ]] || { echo "FAIL: expected one regular backup archive" >&2; exit 1; }
+[[ "$(stat -c '%a' "${archive[0]}")" == "600" ]] || { echo "FAIL: backup archive permissions are not 600" >&2; exit 1; }
+tar -tzf "${archive[0]}" | grep -Fq 'fail2ban/jail.local' || { echo "FAIL: backup archive missing config content" >&2; exit 1; }
+out="$(ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_list)"
+grep -Fq 'fail2ban-' <<<"$out" || { echo "FAIL: backup listing omitted archive" >&2; exit 1; }
+echo "PASS: Fail2ban backup requires exact confirmation, validates archive, protects permissions and lists backups"
+
+
+
 # Empty selection must split the comma-separated jail list into separate records.
 out="$(_anq_fail2ban_jail_settings <<< '')"
 grep -Fq '========== sshd 参数（只读） ==========' <<<"$out" || { echo "FAIL: blank selection omitted first jail" >&2; exit 1; }
