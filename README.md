@@ -37,12 +37,11 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 需要预先安装 `openssh-server`、`openssh-client`、`sshpass`、`python3`、`systemd` 等依赖。脚本会：
 - 只读检查宿主机 sshd 配置，不重载宿主机 SSH；
 - 在 /tmp 建立测试归档，并通过真实 systemd transient timer 执行测试恢复；
-- 创建临时测试用户和独立的 loopback sshd（随机高端口，只监听 127.0.0.1）；
-- 临时设置 root 测试密码，测试 root 公钥成功、root 密码拒绝、普通测试用户密码成功；
-- 退出时尝试恢复 root 原密码哈希、删除测试用户、停止测试 sshd 和 systemd unit、清理临时文件。
+- 创建临时测试用户和独立 loopback sshd（随机高端口，只监听 127.0.0.1），用临时密钥验证 root 公钥登录；
+- 通过独立 sshd 的有效配置确认 root 使用 prohibit-password 策略，并实际验证普通测试用户密码登录；
+- 退出时删除临时测试用户、停止测试 sshd 和 systemd unit、清理临时文件。
 
-**重要：** 该脚本会短暂更改测试虚拟机的 root 密码哈希，并创建临时用户；只允许在可销毁测试 VM 执行，绝不能在生产 VPS（包括实际运行 TDZ/SSS/SUI 的服务器）执行。异常断电或强制终止可能妨碍清理，因此先做快照。它验证的是隔离 sshd 实例，不会修改宿主机 /etc/ssh，也不证明 ANQ 正式策略应用函数的全部失败/回滚分支正确。
-
+**重要：** 当前脚本不读取、不修改或恢复宿主机 root 密码，也不修改宿主机 /etc/ssh 或重载宿主机 SSH 服务。它仍会创建临时系统用户、启动 loopback 测试 sshd 和 systemd transient timer，因此仍只允许在可销毁测试 VM 执行，绝不能在生产 VPS 执行。root 密码拒绝通过 OpenSSH 的有效策略配置验证，而不是通过修改宿主机 root 密码实测。它也不证明 ANQ 正式策略应用函数的全部失败/回滚分支正确。
 ## 安装
     git clone https://github.com/zhgddm/anq.git
     cd anq
