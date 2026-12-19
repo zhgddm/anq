@@ -14,16 +14,22 @@ printf '%s\n' "192.0.2.10" "198.51.100.20" > "$F2B_BANNED_FILE"
 cat > "$work/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
 case "$1" in
-  is-active) exit 0 ;;
+  is-active) [[ "${F2B_SERVICE_INACTIVE:-0}" == "1" ]] && exit 3; exit 0 ;;
   is-enabled) echo enabled; exit 0 ;;
   *) exit 0 ;;
 esac
 SH
+cat > "$work/bin/journalctl" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "WARNING test warning line" "ERROR test error line" "normal service line"
+SH
+chmod +x "$work/bin/journalctl"
+
 cat > "$work/bin/fail2ban-client" <<'SH'
 #!/usr/bin/env bash
 case "$1" in
   version) echo "1.1.0-test" ;;
-  ping) echo "Server replied: pong" ;;
+  ping) [[ "${F2B_PING_FAIL:-0}" == "1" ]] && exit 1; echo "Server replied: pong" ;;
   status)
     if [[ "$#" -eq 1 ]]; then
       cat <<'OUT'
@@ -309,3 +315,14 @@ grep -Fq '当前加载 jail 数量：2' <<<"$out" || { echo "FAIL: diagnostics d
 grep -Fq 'Currently failed: 1' <<<"$out" || { echo "FAIL: diagnostics omitted jail counters: $out" >&2; exit 1; }
 grep -Fq '本功能只读' <<<"$out" || { echo "FAIL: diagnostics omitted read-only boundary" >&2; exit 1; }
 echo "PASS: read-only Fail2ban diagnostics report service, loaded jails and jail counters"
+
+
+# Fault cases: inactive service, unreachable daemon and an unreadable jail must be visible.
+out="$(F2B_SERVICE_INACTIVE=1 F2B_PING_FAIL=1 F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_diagnostics)"
+grep -Fq '服务状态：inactive' <<<"$out" || { echo "FAIL: diagnostics missed inactive service: $out" >&2; exit 1; }
+grep -Fq '客户端连接：failed' <<<"$out" || { echo "FAIL: diagnostics missed failed ping: $out" >&2; exit 1; }
+grep -Fq '异常：无法读取该 jail 状态。' <<<"$out" || { echo "FAIL: diagnostics missed unreadable jail: $out" >&2; exit 1; }
+grep -Fq '发现需要人工核查' <<<"$out" || { echo "FAIL: diagnostics did not flag fault state: $out" >&2; exit 1; }
+grep -Fq 'WARNING test warning line' <<<"$out" || { echo "FAIL: diagnostics omitted warning logs: $out" >&2; exit 1; }
+grep -Fq 'ERROR test error line' <<<"$out" || { echo "FAIL: diagnostics omitted error logs: $out" >&2; exit 1; }
+echo "PASS: Fail2ban diagnostics surface inactive service, failed ping, unreadable jail and warning/error logs"
