@@ -50,6 +50,11 @@ case " $* " in
   *) exit 90 ;;
 esac
 SH
+cat > "$work/bin/chown" <<'SH'
+#!/usr/bin/env bash
+printf 'chown %s\\n' "$*" >> "$ANQ_TEST_LOG"
+exit 0
+SH
 cat > "$work/bin/systemd-run" <<'SH'
 #!/usr/bin/env bash
 printf 'systemd-run %s\n' "$*" >> "$ANQ_TEST_LOG"
