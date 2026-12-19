@@ -36,9 +36,11 @@ OUT
       printf '|- Filter\n|  |- Currently failed: 1\n|  \`- Total failed: 12\n\`- Actions\n'
       printf '   |- Currently banned: '
       wc -l < "$F2B_BANNED_FILE" | tr -d ' '
-      printf '\n   \`- Banned IP list: '
-      tr '\n' ' ' < "$F2B_BANNED_FILE"
-      printf '\n'
+      if [[ "${F2B_NO_BANNED_LABEL:-0}" != "1" ]]; then
+        printf '\n   \`- Banned IP list: '
+        tr '\n' ' ' < "$F2B_BANNED_FILE"
+        printf '\n'
+      fi
     elif [[ "$2" == "nginx-http-auth" ]]; then
       echo "Status for the jail: nginx-http-auth"
     else
@@ -96,7 +98,7 @@ echo "PASS: read-only Fail2ban service, jail, ban statistics and config-test ins
 echo "PASS: guarded manual ban/unban require exact confirmation, validate jail/IP, protect current SSH peer and verify results"
 
 before="$(wc -l < "$F2B_CALL_LOG")"
-if F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_change_ban banip <<< $'sshd\\n203.0.113.10\\nBAN sshd 203.0.113.10'; then
+if F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_change_ban banip <<< $'sshd\n203.0.113.10\nBAN sshd 203.0.113.10'; then
   echo "FAIL: unreadable jail status unexpectedly allowed a ban" >&2; exit 1
 fi
 after="$(wc -l < "$F2B_CALL_LOG")"
@@ -104,7 +106,7 @@ after="$(wc -l < "$F2B_CALL_LOG")"
 echo "PASS: unreadable jail state fails closed without issuing a ban"
 
 # The parser must distinguish an empty list from an unreadable/malformed status.
-printf '%s\\n' '2001:db8::10' > "$F2B_BANNED_FILE"
+printf '%s\n' '2001:db8::10' > "$F2B_BANNED_FILE"
 _anq_f2b_ip_is_banned sshd '2001:db8::10' || { echo "FAIL: IPv6 banned IP was not detected" >&2; exit 1; }
 : > "$F2B_BANNED_FILE"
 if _anq_f2b_ip_is_banned sshd '2001:db8::10'; then
