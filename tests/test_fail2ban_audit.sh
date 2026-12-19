@@ -142,6 +142,19 @@ after="$(wc -l < "$F2B_CALL_LOG")"
 [[ "$before" -eq "$after" ]] || { echo "FAIL: read-only settings inspection invoked a ban mutation" >&2; exit 1; }
 echo "PASS: read-only jail bantime/findtime/maxretry/ignoreip inspection"
 
+# Read-only local/drop-in configuration preview, isolated under the test temp root.
+cfg="$work/fail2ban-config"
+mkdir -p "$cfg/fail2ban.d" "$cfg/jail.d"
+printf '[DEFAULT]\nbantime = 1h\n' > "$cfg/jail.local"
+printf '[sshd]\nmaxretry = 4\n' > "$cfg/jail.d/sshd.conf"
+ln -s "$cfg/jail.local" "$cfg/jail.d/linked.conf"
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" _anq_fail2ban_config_preview)"
+grep -Fq 'bantime = 1h' <<<"$out" || { echo "FAIL: jail.local content not previewed" >&2; exit 1; }
+grep -Fq 'maxretry = 4' <<<"$out" || { echo "FAIL: jail.d content not previewed" >&2; exit 1; }
+grep -Fq '[跳过] 符号链接或非普通文件。' <<<"$out" || { echo "FAIL: symlink config was not skipped" >&2; exit 1; }
+grep -Fq '不会修改文件、重载服务或推断配置优先级' <<<"$out" || { echo "FAIL: preview safety notice missing" >&2; exit 1; }
+echo "PASS: read-only Fail2ban config preview shows overrides and skips symlinks"
+
 # Empty selection must split the comma-separated jail list into separate records.
 out="$(_anq_fail2ban_jail_settings <<< '')"
 grep -Fq '========== sshd 参数（只读） ==========' <<<"$out" || { echo "FAIL: blank selection omitted first jail" >&2; exit 1; }
