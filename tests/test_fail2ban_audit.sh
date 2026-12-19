@@ -71,7 +71,7 @@ OUT
     else exit 2; fi
     echo "1"
     ;;
-  -t) [[ "${F2B_TEST_CONFIG_FAIL:-0}" == "1" ]] && exit 1; echo "OK: configuration test is successful" ;;
+  -t) if [[ "${F2B_TEST_CONFIG_FAIL_ONCE:-0}" == "1" && ! -e "${F2B_CONFIG_FAIL_MARKER:-/nonexistent}" ]]; then : > "${F2B_CONFIG_FAIL_MARKER}"; exit 1; fi; echo "OK: configuration test is successful" ;;
   *) exit 2 ;;
 esac
 SH
@@ -226,12 +226,13 @@ grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: restore did not resto
 grep -Fq 'maxretry = 4' "$cfg/jail.d/sshd.conf" || { echo "FAIL: restore did not restore drop-in file" >&2; exit 1; }
 
 printf '%s\n' '[DEFAULT]' 'bantime = 77h' > "$cfg/jail.local"
-export F2B_TEST_CONFIG_FAIL=1
+export F2B_TEST_CONFIG_FAIL_ONCE=1
+export F2B_CONFIG_FAIL_MARKER="$work/config-fail-once"
 if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\n%s\n' "$valid_name" 'RESTORE FAIL2BAN')"; then
   echo "FAIL: syntax failure restore unexpectedly succeeded" >&2; exit 1
 fi
 grep -Fq 'bantime = 77h' "$cfg/jail.local" || { echo "FAIL: failed restore did not roll back prior config" >&2; exit 1; }
-unset F2B_TEST_CONFIG_FAIL
+unset F2B_TEST_CONFIG_FAIL_ONCE F2B_CONFIG_FAIL_MARKER
 echo "PASS: Fail2ban restore atomically replaces overrides and rolls back on syntax failure"
 
 
