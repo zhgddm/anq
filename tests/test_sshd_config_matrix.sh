@@ -16,10 +16,16 @@ config=/etc/ssh/sshd_config
 work="$(mktemp -d)"
 ANQ_TMP=""
 ANQ_CANDIDATE=""
+run_dir_created=0
+if [[ ! -d /run/sshd ]]; then
+  install -d -m 0755 /run/sshd || fail "cannot prepare OpenSSH runtime directory /run/sshd"
+  run_dir_created=1
+fi
 cleanup() {
   [[ -z "$ANQ_TMP" ]] || rm -f -- "$ANQ_TMP"
   [[ -z "$ANQ_CANDIDATE" ]] || rm -f -- "$ANQ_CANDIDATE"
   rm -rf -- "$work"
+  [[ "$run_dir_created" == 0 ]] || rmdir /run/sshd 2>/dev/null || true
 }
 trap cleanup EXIT
 
