@@ -91,6 +91,17 @@ replace_line="$(grep -nF '_anq_atomic_replace "$cfg" "$tmp.new"' "$LIB" | cut -d
   exit 1
 }
 
+
+# Integration-test safety: never mutate the host root password.
+if grep -Eq 'root_hash_saved|root_password_changed|usermod[[:space:]]+-p|chpasswd.*root|root_password=' "$ROOT_DIR/tests/integration_debian_ubuntu.sh"; then
+  echo "FAIL: integration test must not change or restore the host root password" >&2
+  exit 1
+fi
+grep -Fq 'permitrootlogin prohibit-password' "$ROOT_DIR/tests/integration_debian_ubuntu.sh" || {
+  echo "FAIL: isolated sshd root policy assertion missing" >&2
+  exit 1
+}
+
 echo "PASS: menu.sh and lib/ssh_auth.sh syntax"
 echo "PASS: required SSH/firewall functions loaded"
 echo "PASS: no global PasswordAuthentication no directive"
@@ -100,4 +111,4 @@ echo "PASS: atomic config replacement, metadata preservation, symlink rejection,
 echo "PASS: candidate sshd syntax validation precedes live config replacement"
 echo "NOTE: static checks only; no host configuration is changed."
 bash "$ROOT_DIR/tests/test_ssh_faults.sh"
-echo "NOTE: systemd timer behavior and remote authentication still require isolated Debian/Ubuntu integration tests."
+echo "NOTE: isolated systemd and loopback SSH integration tests still require a disposable Debian/Ubuntu VM."
