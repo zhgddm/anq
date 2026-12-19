@@ -83,7 +83,7 @@ fail2ban_menu() {
     echo "4. 手动封禁 IP（双重确认）"
     echo "5. 手动解封 IP（双重确认）"
     echo "6. 查看 jail 封禁时长/阈值/忽略 IP（只读）"
-    echo "说明：1-3 只读；4-5 需输入完整确认语句才执行封禁/解封。"
+    echo "说明：1-3、6 只读；4-5 需输入完整确认语句才执行封禁/解封。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
     case "$choice" in
