@@ -118,10 +118,16 @@ _anq_cancel_guarded() (
   exec 9>"$lock_file" || return 1
   flock -x 9 || return 1
   state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
-  [[ "$state" == pending ]] || return 1
-  _anq_state_write "$state_file" aborted || return 1
+  case "$state" in
+    pending) _anq_state_write "$state_file" aborted || return 1 ;;
+    aborted|rolled_back) ;;
+    *)
+      echo "[取消失败] 事务状态为 $state；拒绝停止自动回滚。" >&2
+      return 1
+      ;;
+  esac
   if ! systemctl stop "$unit.timer"; then
-    echo "[警告] 已写入 aborted 状态；timer 停止失败，但回滚服务将因状态检查而退出。" >&2
+    echo "[警告] 状态已安全终结为 $state；timer 停止失败，但回滚服务将因状态检查而退出。" >&2
   fi
   return 0
 )
