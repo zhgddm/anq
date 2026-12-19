@@ -180,9 +180,12 @@ ssh_apply_root_key_policy() {
   }
   cfg="/etc/ssh/sshd_config"
   [[ -f "$cfg" ]] || { echo "[错误] 未找到 $cfg"; return 1; }
-  if grep -RIEq '^[[:space:]]*Match[[:space:]]+' /etc/ssh --include='sshd_config' --include='*.conf' 2>/dev/null; then
-    echo "[阻止] 检测到 SSH Match 规则；当前自动应用器不擅自推断其匹配结果。"
-    echo "请先人工审查 Match/Include 配置，本次未修改 SSH。"
+  # Fail closed: this editor only supports a standalone sshd_config.
+  # Any Include may load files outside /etc/ssh or use nonstandard names.
+  if grep -nE '^[[:space:]]*(Include|Match)[[:space:]]+' "$cfg" 2>/dev/null ||
+     grep -RIEq '^[[:space:]]*Match[[:space:]]+' /etc/ssh/sshd_config.d 2>/dev/null; then
+    echo "[阻止] 检测到 Include/Match 配置；当前自动应用器无法安全证明所有连接上下文。"
+    echo "请先人工审查完整 SSH 配置，本次未修改 SSH。"
     return 1
   fi
   echo "请输入仍需使用密码登录的 TDZ/隧道账号用户名。"
@@ -213,7 +216,12 @@ ssh_apply_root_key_policy() {
   cat > "$rollback_script" <<EOF
 #!/usr/bin/env bash
 set -Eeuo pipefail
+tar -tzf "$archive" >/dev/null
 tar -xzf "$archive" -C /
+if ! "$sshd_bin" -t; then
+  echo "[回滚错误] 已恢复备份，但恢复后的 sshd 配置检查失败；未重载服务。" >&2
+  exit 1
+fi
 if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
   systemctl reload ssh || systemctl restart ssh
 else
@@ -245,23 +253,45 @@ EOF
 
   if ! "$sshd_bin" -t; then
     echo "[错误] sshd -t 失败，立即执行回滚。"
-    "$rollback_script" || true
-    systemctl stop "$unit.timer" 2>/dev/null || true
+    if "$rollback_script"; then
+      systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
+    else
+      echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
+    fi
     return 1
   fi
   root_policy="$(_anq_get_sshd_value "$sshd_bin" root permitrootlogin)"
   tunnel_pass="$(_anq_get_sshd_value "$sshd_bin" "$tunnel_user" passwordauthentication)"
   if [[ "$root_policy" != prohibit-password || "$tunnel_pass" != yes ]]; then
     echo "[错误] 有效配置验证不符合预期（root=$root_policy，隧道密码=$tunnel_pass），执行回滚。"
-    "$rollback_script" || true
-    systemctl stop "$unit.timer" 2>/dev/null || true
+    if "$rollback_script"; then
+      systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
+    else
+      echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
+    fi
     return 1
   fi
 
   if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
-    systemctl reload ssh
+    if ! systemctl reload ssh; then
+      echo "[错误] SSH 重载失败，立即执行回滚。"
+      if "$rollback_script"; then
+        systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
+      else
+        echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
+      fi
+      return 1
+    fi
   else
-    systemctl reload sshd
+    if ! systemctl reload sshd; then
+      echo "[错误] SSH 重载失败，立即执行回滚。"
+      if "$rollback_script"; then
+        systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
+      else
+        echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
+      fi
+      return 1
+    fi
   fi
   echo
   echo "[已应用] root 仅允许密钥认证；隧道账号密码认证仍为 yes。"
