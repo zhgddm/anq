@@ -53,6 +53,15 @@ while IFS= read -r -d '' file; do
   }
   rel="${file#"$SOURCE_DIR"/}"
   target="$INSTALL_DIR/$rel"
+  parent="$(dirname -- "$target")"
+  while [[ "$parent" == "$INSTALL_DIR/lib" || "$parent" == "$INSTALL_DIR/lib/"* ]]; do
+    if [[ -L "$parent" || ( -e "$parent" && ! -d "$parent" ) ]]; then
+      echo "现有模块父目录不是安全的普通目录或是符号链接，拒绝继续：$parent" >&2
+      exit 1
+    fi
+    [[ "$parent" == "$INSTALL_DIR/lib" ]] && break
+    parent="$(dirname -- "$parent")"
+  done
   if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
     echo "现有模块目标不是普通文件或是符号链接，拒绝覆盖：$target" >&2
     exit 1
