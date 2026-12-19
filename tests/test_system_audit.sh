@@ -37,6 +37,7 @@ cat >"$tmp/bin/journalctl" <<'EOF'
 printf '%s\n' 'Failed password for invalid user test from 203.0.113.8' 'Accepted publickey for root'
 EOF
 chmod +x "$tmp/bin/journalctl"
+export PATH="$tmp/bin:$PATH"
 
 source "$ROOT/lib/system_audit.sh"
 _anq_sshd_bin() { printf '%s\n' "$tmp/bin/sshd"; }
