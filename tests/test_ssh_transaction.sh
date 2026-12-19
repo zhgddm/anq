@@ -34,39 +34,38 @@ reset_case() { : > "$log"; fail_at="$1"; }
 
 reset_case backup
 expect_failure backup
-[[ "$(cat "$log")" == backup ]] || { echo "FAIL: backup failure side effects" >&2; exit 1; }
-
+[[ "$(cat "$log")" == backup ]]
 reset_case schedule
 expect_failure schedule
-[[ "$(cat "$log")" == $'backup\nschedule' ]] || { echo "FAIL: schedule failure side effects" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule' ]]
 reset_case prepare
 expect_failure prepare
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ncancel' ]] || { echo "FAIL: prepare failure cleanup" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ncancel' ]]
 reset_case install
 expect_failure install
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\ncancel' ]] || { echo "FAIL: install failure cleanup" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nrollback\ncancel' ]]
 reset_case validate
 expect_failure validate
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback\ncancel' ]] || { echo "FAIL: validation failure rollback order" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback\ncancel' ]]
 reset_case reload
 expect_failure reload
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nrollback\ncancel' ]] || { echo "FAIL: reload failure rollback order" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nrollback\ncancel' ]]
+reset_case "install rollback"
+expect_failure install
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nrollback' ]]
 reset_case "validate rollback"
 expect_failure validate
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback' ]] || { echo "FAIL: rollback failure must retain timer" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback' ]]
 reset_case confirm
 expect_failure confirm
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nconfirm' ]] || { echo "FAIL: failed confirmation must retain timer" >&2; exit 1; }
-
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nconfirm' ]]
 reset_case ""
 _anq_policy_transaction cb_backup cb_schedule cb_prepare cb_install cb_validate cb_reload cb_rollback cb_cancel cb_confirm
-[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nconfirm' ]] || { echo "FAIL: successful transaction order" >&2; exit 1; }
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nconfirm' ]]
 
-echo "PASS: transaction fault injection covers backup, timer, prepare, install, validate, reload, rollback, and confirmation"
-echo "NOTE: callbacks are test doubles; this does not execute or validate the production SSH policy application."
+if _anq_policy_transaction cb_backup cb_schedule cb_prepare cb_install cb_validate cb_reload cb_rollback cb_cancel missing_callback; then
+  echo "FAIL: missing callback was accepted" >&2; exit 1
+fi
+
+echo "PASS: transaction fault injection covers callback validation, backup, timer, prepare, partial install rollback, validation, reload, and confirmation"
+echo "NOTE: callbacks are test doubles; this does not execute the production SSH policy application."
