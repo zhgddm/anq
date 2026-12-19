@@ -4,7 +4,6 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/lib/ssh_auth.sh"
 
 pause() { printf '\n'; read -r -p "按回车返回..." _; }
-status_value() { printf '%s' "${1:-未知}"; }
 
 show_dashboard() {
   local sshd_bin cfg pass pub root_login key_count fail2ban firewall
@@ -16,7 +15,7 @@ show_dashboard() {
       pub="$(awk '$1=="pubkeyauthentication"{print $2;exit}' <<<"$cfg")"
       root_login="$(awk '$1=="permitrootlogin"{print $2;exit}' <<<"$cfg")"
       key_count="$(_anq_count_root_keys)"
-      printf 'SSH 密码登录：%s（全局有效值）\n' "${pass:-未知}"
+      printf '普通账号密码认证：%s（全局有效值）\n' "${pass:-未知}"
       printf 'SSH 密钥登录：%s；root 公钥条目：%s\n' "${pub:-未知}" "$key_count"
       printf 'root 登录策略：%s\n' "${root_login:-未知}"
     else
