@@ -71,7 +71,7 @@ OUT
     else exit 2; fi
     echo "1"
     ;;
-  -t) if [[ "${F2B_TEST_CONFIG_FAIL_ONCE:-0}" == "1" && ! -e "${F2B_CONFIG_FAIL_MARKER:-/nonexistent}" ]]; then : > "${F2B_CONFIG_FAIL_MARKER}"; exit 1; fi; echo "OK: configuration test is successful" ;;
+  -t) [[ "${F2B_TEST_CONFIG_FAIL_ALWAYS:-0}" == "1" ]] && exit 1; if [[ "${F2B_TEST_CONFIG_FAIL_ONCE:-0}" == "1" && ! -e "${F2B_CONFIG_FAIL_MARKER:-/nonexistent}" ]]; then : > "${F2B_CONFIG_FAIL_MARKER}"; exit 1; fi; echo "OK: configuration test is successful" ;;
   *) exit 2 ;;
 esac
 SH
@@ -233,7 +233,20 @@ if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_bac
 fi
 grep -Fq 'bantime = 77h' "$cfg/jail.local" || { echo "FAIL: failed restore did not roll back prior config" >&2; exit 1; }
 unset F2B_TEST_CONFIG_FAIL_ONCE F2B_CONFIG_FAIL_MARKER
-echo "PASS: Fail2ban restore atomically replaces overrides and rolls back on syntax failure"
+
+# If rollback cannot be validated, preserve the snapshot for manual recovery.
+printf '%s\n' '[DEFAULT]' 'bantime = 88h' > "$cfg/jail.local"
+export F2B_TEST_CONFIG_FAIL_ALWAYS=1
+if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\n%s\n' "$valid_name" 'RESTORE FAIL2BAN')"; then
+  echo "FAIL: persistent config-test failure unexpectedly succeeded" >&2; exit 1
+fi
+grep -Fq 'bantime = 88h' "$cfg/jail.local" || { echo "FAIL: rollback did not preserve the current file" >&2; exit 1; }
+shopt -s nullglob
+preserved_txns=( "$backup_dir"/.restore.* )
+shopt -u nullglob
+[[ "${#preserved_txns[@]}" -gt 0 ]] || { echo "FAIL: recovery snapshot was deleted after failed rollback validation" >&2; exit 1; }
+unset F2B_TEST_CONFIG_FAIL_ALWAYS
+echo "PASS: Fail2ban restore atomically replaces overrides, rolls back syntax failures and preserves snapshots if rollback validation fails"
 
 
 # Empty selection must split the comma-separated jail list into separate records.
