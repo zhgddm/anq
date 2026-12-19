@@ -37,7 +37,7 @@ pass "host sshd config parses (read-only; no service reload)"
 
 # The live-auth section creates a temporary account and loopback-only sshd.
 # It never changes the host root password, host sshd config, or host SSH service.
-for cmd in ssh ssh-keygen sshpass useradd userdel chpasswd python3; do
+for cmd in ssh ssh-keygen sshpass useradd userdel chpasswd python3 timeout; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
 done
 
@@ -134,7 +134,7 @@ mkdir -p /run/sshd
 sshd_pid=$!
 ready=0
 for _ in $(seq 1 10); do
-  if ssh -o BatchMode=yes -o ConnectTimeout=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p "$port" -i "$work/client_key" -o IdentitiesOnly=yes root@127.0.0.1 true >/dev/null 2>&1; then ready=1; break; fi
+  if timeout 4s ssh -o BatchMode=yes -o ConnectTimeout=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p "$port" -i "$work/client_key" -o IdentitiesOnly=yes root@127.0.0.1 true >/dev/null 2>&1; then ready=1; break; fi
   kill -0 "$sshd_pid" 2>/dev/null || { cat "$work/sshd.log" >&2; fail "isolated sshd exited"; }
   sleep 1
 done
@@ -143,7 +143,7 @@ pass "root public-key login succeeded against isolated sshd"
 
 ssh_common=(-o ConnectTimeout=3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$port")
 # Root password rejection is asserted from OpenSSH effective policy; the host root password is never changed.
-user_result="$(sshpass -p "$user_password" ssh "${ssh_common[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no "$test_user"@127.0.0.1 'printf PASSWORD_AUTH_OK' 2>"$work/user-ssh.err")" ||
+user_result="$(timeout 10s sshpass -p "$user_password" ssh "${ssh_common[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no "$test_user"@127.0.0.1 'printf PASSWORD_AUTH_OK' 2>"$work/user-ssh.err")" ||
   { cat "$work/user-ssh.err" >&2; cat "$work/sshd.log" >&2; fail "ordinary account password login failed"; }
 [[ "$user_result" == PASSWORD_AUTH_OK ]] || fail "ordinary account returned unexpected output"
 pass "ordinary test account password login succeeded"
