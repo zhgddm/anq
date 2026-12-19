@@ -37,6 +37,10 @@ grep -Fq 'mv -f -- "$new_auth" "$auth"' "$LIB" || {
   echo "FAIL: key import must atomically replace authorized_keys" >&2
   exit 1
 }
+grep -Fq '_anq_ssh_config_layout_supported /etc/ssh' "$LIB" || {
+  echo "FAIL: recursive Include/Match layout validation missing" >&2
+  exit 1
+}
 grep -Fq 'PermitRootLogin prohibit-password' "$LIB" || {
   echo "FAIL: root-only key policy directive missing" >&2
   exit 1
@@ -85,6 +89,35 @@ grep -Fq '"$sshd_bin" -t' "$LIB" || {
   echo "FAIL: sshd syntax validation missing" >&2
   exit 1
 }
+
+# Exercise Include-layout validation against isolated Debian-style drop-ins.
+ssh_fixture="$test_dir/ssh-layout"
+mkdir -p "$ssh_fixture/sshd_config.d/nested"
+printf 'Include %s/sshd_config.d/*.conf\n' "$ssh_fixture" > "$ssh_fixture/sshd_config"
+printf 'PasswordAuthentication yes\n' > "$ssh_fixture/sshd_config.d/10-auth.conf"
+printf 'PermitRootLogin yes\n' > "$ssh_fixture/sshd_config.d/nested/20-root.conf"
+_anq_ssh_config_layout_supported "$ssh_fixture" || {
+  echo "FAIL: safe in-tree Include layout was rejected" >&2
+  exit 1
+}
+printf 'Match User testuser\n  PasswordAuthentication no\n' >> "$ssh_fixture/sshd_config.d/10-auth.conf"
+if _anq_ssh_config_layout_supported "$ssh_fixture"; then
+  echo "FAIL: Match directive in included drop-in was accepted" >&2
+  exit 1
+fi
+printf 'PasswordAuthentication yes\n' > "$ssh_fixture/sshd_config.d/10-auth.conf"
+printf 'Include /tmp/external-ssh.conf\n' >> "$ssh_fixture/sshd_config"
+if _anq_ssh_config_layout_supported "$ssh_fixture"; then
+  echo "FAIL: Include escaping the SSH config tree was accepted" >&2
+  exit 1
+fi
+printf 'Include %s/sshd_config.d/*.conf\n' "$ssh_fixture" > "$ssh_fixture/sshd_config"
+ln -s "$ssh_fixture/sshd_config.d/10-auth.conf" "$ssh_fixture/sshd_config.d/linked.conf"
+if _anq_ssh_config_layout_supported "$ssh_fixture"; then
+  echo "FAIL: symlink inside SSH config tree was accepted" >&2
+  exit 1
+fi
+echo "PASS: safe in-tree Include accepted; Match, external Include and symlink layouts rejected"
 
 # Exercise atomic replacement only inside a disposable temporary directory.
 test_dir="$(mktemp -d)"
