@@ -19,10 +19,12 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - SSH、防爆破、防火墙二级菜单及返回逻辑。
 - 手机 SSH 公钥导入（格式校验、重复指纹检测、权限设置和原文件备份）。
 - root 仅密钥登录策略应用流程：通过事务协调器执行备份、180 秒自动回滚、候选配置检查、原子安装、有效配置验证、SSH 重载和二次会话确认；回滚服务与确认共用状态文件和 flock 锁；回滚失败时进入 rollback_failed 并尝试每 60 秒重试。
+- SSH 配置布局检查：支持配置树内的普通 Include/drop-in（包括 Debian/Ubuntu 常见的 sshd_config.d）；发现 Match、配置树符号链接、引号形式 Include 或指向 /etc/ssh 之外的 Include 时 fail closed，不自动应用策略。
+- 公钥导入会拒绝 authorized_keys 符号链接/非普通文件，使用同目录临时文件与原子替换，避免覆盖硬链接指向的其他文件；原文件先备份。
 - 防火墙与 Fail2ban 菜单目前只读，不会自动启停或改规则。
 
 限制：
-- 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。
+- 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。GitHub Actions 当前已通过 shell 语法、静态检查、临时目录与故障注入测试；这不等于真实 systemd timer 或远程 SSH 登录已验证。
 - 公钥条目存在不等于密钥登录已验证成功。
 - root 策略应用前必须指定真实隧道账号；若该账号密码认证不是 yes，程序会拒绝修改。
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
