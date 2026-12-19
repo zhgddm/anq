@@ -151,7 +151,8 @@ _anq_fail2ban_backup_list() {
 }
 
 _anq_f2b_backup_validate_archive() {
-  local archive="$1" expected_root="$2" entry seen=0
+  local archive="$1" expected_root="$2" entry listing type seen=0
+  local -A seen_paths=()
   [[ -f "$archive" && ! -L "$archive" ]] || {
     echo "备份文件不是普通文件或是符号链接，拒绝读取。"
     return 1
@@ -173,12 +174,38 @@ _anq_f2b_backup_validate_archive() {
       echo "归档包含预期配置目录之外的条目，拒绝使用：$entry"
       return 1
     }
+    [[ -z "${seen_paths[$entry]+x}" ]] || {
+      echo "归档包含重复路径条目，拒绝使用：$entry"
+      return 1
+    }
+    seen_paths["$entry"]=1
     seen=1
   done < <(tar -tzf "$archive")
   [[ "$seen" -eq 1 ]] || {
     echo "归档为空，拒绝使用。"
     return 1
   }
+  listing="$(tar -tvzf "$archive" 2>/dev/null)" || {
+    echo "无法读取归档成员类型。"
+    return 1
+  }
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] || continue
+    type="${entry:0:1}"
+    case "$type" in
+      -|d) ;;
+      *) echo "归档包含符号链接、硬链接或特殊文件，拒绝使用。"; return 1 ;;
+    esac
+  done <<<"$listing"
+}
+
+_anq_f2b_backup_is_override() {
+  local path="$1" root="$2"
+  case "$path" in
+    "$root/fail2ban.local"|"$root/jail.local"|"$root"/fail2ban.d/*.conf|"$root"/jail.d/*.conf)
+      return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 _anq_fail2ban_backup_preview() {
@@ -214,13 +241,19 @@ _anq_fail2ban_backup_preview() {
     return 1
   }
   _anq_f2b_backup_validate_archive "$archive" "$expected_root" || return 1
-  echo "归档路径检查：通过"
-  echo "归档条目（仅预览，不解压）："
+  echo "归档路径与成员类型检查：通过"
+  echo "计划恢复的本地覆盖文件（只读预览，不解压）："
+  count=0
   while IFS= read -r entry; do
-    printf '  %s\n' "$entry"
+    if _anq_f2b_backup_is_override "$entry" "$expected_root"; then
+      printf '  %s\n' "$entry"
+      count=$((count + 1))
+    fi
   done < <(tar -tzf "$archive")
+  [[ "$count" -gt 0 ]] || echo "该备份没有可恢复的 local/drop-in 覆盖文件。"
   echo "当前配置目录：$root"
-  echo "此功能目前只做归档检查和内容预览，不会写入配置或重载服务。"
+  echo "恢复范围将仅限 fail2ban.local、jail.local、fail2ban.d/*.conf、jail.d/*.conf；默认配置和其他目录不覆盖。"
+  echo "此功能目前只做安全检查和覆盖范围预览，不会写入配置或重载服务。"
 }
 
 _anq_fail2ban_backup_create() {
