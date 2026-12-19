@@ -70,3 +70,91 @@ _anq_fail2ban_config_audit() {
   _anq_f2b_run 12 fail2ban-client -t 2>&1 || echo "配置检查失败或超时；此操作未修改配置或重启服务。"
 }
 
+_anq_f2b_valid_ip() {
+  local ip="$1"
+  command -v python3 >/dev/null 2>&1 || {
+    echo "缺少 python3，无法安全校验 IP；拒绝操作。" >&2
+    return 1
+  }
+  python3 -c 'import ipaddress,sys; ipaddress.ip_address(sys.argv[1])' "$ip" >/dev/null 2>&1
+}
+
+_anq_f2b_jail_exists() {
+  local wanted="$1" status
+  [[ "$wanted" =~ ^[A-Za-z0-9_.-]+$ ]] || return 1
+  status="$(_anq_f2b_run 8 fail2ban-client status 2>/dev/null)" || return 1
+  awk -F: -v wanted="$wanted" '
+    /Jail list:/ {
+      sub(/^[[:space:]]*/, "", $2)
+      n=split($2,a,",")
+      for(i=1;i<=n;i++) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", a[i])
+        if(a[i]==wanted) found=1
+      }
+    }
+    END { exit(found ? 0 : 1) }
+  ' <<<"$status"
+}
+
+_anq_f2b_ip_is_banned() {
+  local jail="$1" ip="$2" status
+  status="$(_anq_f2b_run 8 fail2ban-client status "$jail" 2>/dev/null)" || return 2
+  awk -v wanted="$ip" '
+    /Banned IP list:/ {
+      sub(/^.*Banned IP list:[[:space:]]*/, "")
+      n=split($0,a,/[[:space:]]+/)
+      for(i=1;i<=n;i++) if(a[i]==wanted) found=1
+    }
+    END { exit(found ? 0 : 1) }
+  ' <<<"$status"
+}
+
+_anq_fail2ban_change_ban() {
+  local action="$1" jail ip confirmation current_remote status
+  [[ "$action" == "banip" || "$action" == "unbanip" ]] || return 2
+  if ! command -v fail2ban-client >/dev/null 2>&1; then
+    echo "未安装 fail2ban-client。"; return 1
+  fi
+  if ! _anq_f2b_run 8 fail2ban-client ping >/dev/null 2>&1; then
+    echo "Fail2ban 服务端无响应，拒绝操作。"; return 1
+  fi
+  read -r -p "输入已加载的 jail 名称: " jail
+  if ! _anq_f2b_jail_exists "$jail"; then
+    echo "jail 不存在或未加载，拒绝操作。"; return 1
+  fi
+  read -r -p "输入目标 IP: " ip
+  if ! _anq_f2b_valid_ip "$ip"; then
+    echo "IP 地址格式无效，拒绝操作。"; return 1
+  fi
+
+  if [[ "$action" == "banip" ]]; then
+    if _anq_f2b_ip_is_banned "$jail" "$ip"; then
+      echo "该 IP 已在此 jail 中封禁，无需重复操作。"; return 1
+    fi
+    current_remote="${SSH_CONNECTION:-}"
+    current_remote="${current_remote%% *}"
+    if [[ -n "$current_remote" && "$current_remote" == "$ip" ]]; then
+      echo "拒绝封禁当前 SSH 会话来源 IP，以免锁定管理连接。"; return 1
+    fi
+    echo "警告：封禁会影响该 IP 访问此 jail 所保护的服务。"
+    confirmation="BAN $jail $ip"
+  else
+    if ! _anq_f2b_ip_is_banned "$jail" "$ip"; then
+      echo "该 IP 当前不在此 jail 的封禁列表中，拒绝解封。"; return 1
+    fi
+    echo "警告：解封会允许该 IP 再次访问此 jail 所保护的服务。"
+    confirmation="UNBAN $jail $ip"
+  fi
+  printf '如确认，请完整输入：%s\n' "$confirmation"
+  read -r -p "> " status
+  if [[ "$status" != "$confirmation" ]]; then
+    echo "确认内容不匹配，未执行操作。"; return 1
+  fi
+  if ! _anq_f2b_run 8 fail2ban-client set "$jail" "$action" "$ip"; then
+    echo "Fail2ban 操作失败；请重新读取 jail 状态确认结果。"; return 1
+  fi
+  echo "操作命令已返回；正在复查 jail 状态："
+  _anq_f2b_run 8 fail2ban-client status "$jail" || {
+    echo "状态复查失败；请手动检查 Fail2ban。"; return 1
+  }
+}
