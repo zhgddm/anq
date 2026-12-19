@@ -14,6 +14,8 @@ export ANQ_TEST_FAIL=""
 export ANQ_TEST_FAIL_RELOAD_ONCE=""
 export ANQ_TEST_FAIL_CANDIDATE=""
 export ANQ_TEST_FAIL_RESTORE=""\nexport ANQ_TEST_FAIL_BACKUP=""
+export ANQ_TEST_ROOT_AUTHMETHODS="any"
+export ANQ_TEST_TUNNEL_AUTHMETHODS="any"
 export ANQ_TEST_ARCHIVE_MARKER="ANQ-TEST-ARCHIVE"
 export ANQ_TEST_RELOAD_MARKER="$work/reload.failed.once"
 export ANQ_TEST_ORIGINAL_CONFIG="$work/original.config"
@@ -73,8 +75,12 @@ if [[ "$1" == -t && "${ANQ_TEST_FAIL_CANDIDATE:-}" == yes && "$*" == *" -f "* ]]
 fi
 if [[ "$1" == -T ]]; then
   case "$*" in
-    *"user=root,"*) printf 'permitrootlogin prohibit-password\npubkeyauthentication yes\n' ;;
-    *) printf 'passwordauthentication yes\npubkeyauthentication yes\n' ;;
+    *"user=root,"*)
+      printf 'permitrootlogin prohibit-password\npubkeyauthentication yes\nauthenticationmethods %s\n' "${ANQ_TEST_ROOT_AUTHMETHODS:-any}"
+      ;;
+    *)
+      printf 'passwordauthentication yes\npubkeyauthentication yes\nauthenticationmethods %s\n' "${ANQ_TEST_TUNNEL_AUTHMETHODS:-any}"
+      ;;
   esac
   exit 0
 fi
@@ -127,6 +133,8 @@ reset_fixture() {
   ANQ_TEST_FAIL_CANDIDATE=""
   ANQ_TEST_FAIL_RESTORE=""
   ANQ_TEST_FAIL_BACKUP=""
+  ANQ_TEST_ROOT_AUTHMETHODS="any"
+  ANQ_TEST_TUNNEL_AUTHMETHODS="any"
 }
 run_transaction() {
   _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
@@ -181,6 +189,22 @@ bash "$ANQ_TXN_DIR/rollback.sh" && fail "rollback timer script unexpectedly succ
 grep -q -- '--on-active=60s' "$ANQ_TEST_LOG" || fail "rollback timer script did not schedule a retry"
 grep -q -- '-retry-' "$ANQ_TEST_LOG" || fail "rollback retry unit name was not generated"
 pass "rollback failure preserves the timer and schedules a uniquely named retry"
+
+# AuthenticationMethods requiring an unavailable root factor must abort and roll back.
+reset_fixture
+ANQ_TEST_ROOT_AUTHMETHODS=password
+if run_transaction; then fail "root AuthenticationMethods=password unexpectedly passed"; fi
+[[ "$(cat "$ANQ_STATE")" == rolled_back ]] || fail "root AuthenticationMethods failure did not roll back"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "root AuthenticationMethods failure left modified config"
+pass "root AuthenticationMethods requiring password is rejected and rolled back"
+
+# Tunnel users must not be forced to complete an extra public-key factor.
+reset_fixture
+ANQ_TEST_TUNNEL_AUTHMETHODS=publickey,password
+if run_transaction; then fail "tunnel AuthenticationMethods requiring publickey unexpectedly passed"; fi
+[[ "$(cat "$ANQ_STATE")" == rolled_back ]] || fail "tunnel AuthenticationMethods failure did not roll back"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "tunnel AuthenticationMethods failure left modified config"
+pass "tunnel AuthenticationMethods requiring publickey is rejected and rolled back"
 
 # Backup failure: partial archive and transaction directory are removed; no timer or config change.
 reset_fixture
