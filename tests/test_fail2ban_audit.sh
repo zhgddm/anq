@@ -217,23 +217,22 @@ fi
 echo "PASS: backup preview scopes restore to override files and rejects symlink/hardlink members"
 
 # Restore replaces only archived overrides and rolls back if the config test fails.
-printf '[DEFAULT]\\nbantime = 99h\\n' > "$cfg/jail.local"
-printf '[sshd]\\nenabled = false\\n' > "$cfg/jail.d/sshd.conf"
-valid_name="$(basename "\${archive[0]}")"
-out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\\n%s' "$valid_name" 'RESTORE FAIL2BAN')")"
+printf '%s\n' '[DEFAULT]' 'bantime = 99h' > "$cfg/jail.local"
+printf '%s\n' '[sshd]' 'enabled = false' > "$cfg/jail.d/sshd.conf"
+valid_name="$(basename "${archive[0]}")"
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\n%s\n' "$valid_name" 'RESTORE FAIL2BAN')")"
 grep -Fq '配置恢复成功' <<<"$out" || { echo "FAIL: valid restore did not complete: $out" >&2; exit 1; }
 grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: restore did not restore existing file" >&2; exit 1; }
 grep -Fq 'enabled = true' "$cfg/jail.d/sshd.conf" || { echo "FAIL: restore did not restore drop-in file" >&2; exit 1; }
 
-printf '[DEFAULT]\\nbantime = 77h\\n' > "$cfg/jail.local"
+printf '%s\n' '[DEFAULT]' 'bantime = 77h' > "$cfg/jail.local"
 export F2B_TEST_CONFIG_FAIL=1
-if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\\n%s' "$valid_name" 'RESTORE FAIL2BAN')"; then
+if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\n%s\n' "$valid_name" 'RESTORE FAIL2BAN')"; then
   echo "FAIL: syntax failure restore unexpectedly succeeded" >&2; exit 1
 fi
 grep -Fq 'bantime = 77h' "$cfg/jail.local" || { echo "FAIL: failed restore did not roll back prior config" >&2; exit 1; }
 unset F2B_TEST_CONFIG_FAIL
 echo "PASS: Fail2ban restore atomically replaces overrides and rolls back on syntax failure"
-
 
 
 # Empty selection must split the comma-separated jail list into separate records.
