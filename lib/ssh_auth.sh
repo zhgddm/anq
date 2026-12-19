@@ -202,10 +202,11 @@ _anq_prod_backup() {
 }
 _anq_prod_schedule() {
   local rollback_script="$ANQ_TXN_DIR/rollback.sh"
+  install -m 0600 "$_ANQ_AUTH_DIR/ssh_transaction.sh" "$ANQ_TXN_DIR/ssh_transaction.sh" || return 1
   if ! cat > "$rollback_script" <<EOF
 #!/usr/bin/env bash
 set -Eeuo pipefail
-source "$_ANQ_AUTH_DIR/ssh_transaction.sh"
+source "$ANQ_TXN_DIR/ssh_transaction.sh"
 _anq_timer_restore() {
   tar -tzf "$ANQ_ARCHIVE" >/dev/null
   tar -xzf "$ANQ_ARCHIVE" -C /
