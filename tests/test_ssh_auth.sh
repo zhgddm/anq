@@ -103,6 +103,15 @@ fi
   echo "FAIL: symlink rejection changed the target" >&2
   exit 1
 }
+# Production transaction callbacks must have exactly one definition; Bash otherwise silently overrides earlier bodies.
+for fn in _anq_prod_backup _anq_prod_schedule _anq_prod_prepare _anq_prod_install _anq_prod_validate _anq_prod_reload _anq_prod_restore _anq_prod_rollback _anq_prod_cancel _anq_prod_confirm; do
+  count="$(grep -Ec "^${fn//_/\\_}\\(\\) \\{" "$LIB" || true)"
+  [[ "$count" == 1 ]] || {
+    echo "FAIL: expected exactly one definition of $fn, found ${count:-0}" >&2
+    exit 1
+  }
+done
+
 # Candidate syntax validation must happen before the live config is replaced.
 candidate_line="$(grep -nF '"$ANQ_SSHD_BIN" -t -f "$ANQ_CANDIDATE"' "$LIB" | cut -d: -f1)"
 replace_line="$(grep -nF '_anq_atomic_replace "$ANQ_CFG" "$ANQ_CANDIDATE"' "$LIB" | cut -d: -f1)"
