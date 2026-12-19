@@ -6,7 +6,7 @@ _ANQ_PLATFORM_OS_RELEASE="${ANQ_OS_RELEASE_FILE:-/etc/os-release}"
 
 _anq_platform_read_os_value() {
   local key="$1" file="$_ANQ_PLATFORM_OS_RELEASE"
-  [[ -r "$file" && ! -L "$file" ]] || return 1
+  [[ -r "$file" ]] || return 1
   awk -F= -v key="$key" '
     $1 == key {
       value=substr($0, index($0, "=")+1)
@@ -42,7 +42,7 @@ _anq_platform_command_status() {
 }
 
 _anq_platform_audit() {
-  local id version name status init_name arch missing=0
+  local id version name status init_name
   echo '========== ANQ 系统环境检查（只读） =========='
   if ! id="$(_anq_platform_id)" || ! version="$(_anq_platform_version)"; then
     echo '无法安全读取 /etc/os-release。'
