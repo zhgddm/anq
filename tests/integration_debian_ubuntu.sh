@@ -41,7 +41,7 @@ for cmd in ssh ssh-keygen sshpass useradd userdel chpasswd python3 timeout; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
 done
 
-work="$(mktemp -d /tmp/anq-integration.XXXXXX)"
+work="$(mktemp -d /run/anq-integration.XXXXXX)"
 unit="anq-it-rollback-${BASHPID}"
 test_user="anqit_${BASHPID}"
 root_test_user="anqroot_${BASHPID}"
