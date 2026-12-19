@@ -90,3 +90,8 @@ MIT
 `tests/test_ssh_lock.sh` 使用临时目录、并发子进程和 `flock` 实际制造两种锁竞争顺序：回滚先取得锁时确认必须失败；确认先取得锁时排队的回滚必须读取 `confirmed` 状态并退出。测试还覆盖回滚失败状态和安装前 `aborted` 状态。主测试 `tests/test_ssh_auth.sh` 会自动运行该测试。
 
 注意：事务状态与锁现已用于正式回滚脚本、即时回滚和确认流程。缺失状态文件会 fail closed。测试覆盖回滚先取得锁、确认先取得锁及回滚失败；但真实 systemd timer/service 和 SSH 远程登录尚未完成端到端验证，菜单策略应用仍不可用于生产。
+
+
+### Fail2ban 运行诊断
+
+新增菜单第 14 项，只读检查 systemd 服务状态、客户端连接、已加载 jail 数量、各 jail 的失败/封禁计数，并从最近日志中筛选 warning/error/failed/traceback/exception（最多 20 行）。无法读取的字段会明确提示，不会把缺失字段当作零封禁；不自动修复、不修改配置、不封禁/解封、不 reload/restart。日志与状态可能包含 IP、路径等敏感信息，分享前应先检查并脱敏。
