@@ -74,8 +74,11 @@ _anq_rollback_guarded() (
   state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
   case "$state" in
     confirmed|rolled_back|aborted) return 0 ;;
-    pending|rollback_failed|rolling_back) ;;
-    rolling_back) return 1 ;;
+    pending|rollback_failed) ;;
+    rolling_back)
+      echo "[回滚] 事务已处于 rolling_back；需要人工检查后再恢复。" >&2
+      return 1
+      ;;
     *) echo "[回滚] 未知事务状态：$state；拒绝操作。" >&2; return 1 ;;
   esac
   _anq_state_write "$state_file" rolling_back || return 1
