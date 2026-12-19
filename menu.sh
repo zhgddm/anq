@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/lib/ssh_auth.sh"
+source "$ROOT_DIR/lib/firewall_audit.sh"
 
 pause() { printf '\n'; read -r -p "按回车返回..." _; }
 
@@ -101,10 +102,19 @@ firewall_menu() {
     echo
     _anq_firewall_components
     echo
-    echo "安全说明：本阶段只读取状态，不会启停服务、添加/删除规则或清空规则。"
+    echo "1. 防火墙规则审计（IPv4/IPv6、链策略）"
+    echo "2. 本机 TCP/UDP 监听端口"
+    echo "3. NAT / 端口转发规则"
+    echo "安全说明：以上功能只读，不会启停服务、添加/删除规则或清空规则。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
-    case "$choice" in 0) return ;; *) echo "无效选项"; sleep 1 ;; esac
+    case "$choice" in
+      1) _anq_firewall_rules_audit; pause ;;
+      2) _anq_fw_listeners; pause ;;
+      3) _anq_firewall_nat_audit; pause ;;
+      0) return ;;
+      *) echo "无效选项"; sleep 1 ;;
+    esac
   done
 }
 
