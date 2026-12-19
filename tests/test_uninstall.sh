@@ -87,5 +87,9 @@ fi
 [[ -f "$bad_dir/menu.sh" && -f "$bad_bin/anq" ]] || {
   echo "FAIL: invalid manifest caused partial uninstall" >&2; exit 1;
 }
+printf 'menu.sh\nmenu.sh\n' > "$bad_dir/.anq-manifest"
+if printf 'UNINSTALL ANQ\n' | ANQ_INSTALL_DIR="$bad_dir" ANQ_BIN_DIR="$bad_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null 2>&1; then
+  echo "FAIL: uninstaller accepted duplicate manifest entries" >&2; exit 1
+fi
 
 echo "PASS: uninstaller requires exact confirmation, removes only owned files, preserves data, and rejects symlinks"
