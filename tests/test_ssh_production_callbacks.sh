@@ -13,7 +13,7 @@ export ANQ_TEST_LOG="$work/events"
 export ANQ_TEST_FAIL=""
 export ANQ_TEST_FAIL_RELOAD_ONCE=""
 export ANQ_TEST_FAIL_CANDIDATE=""
-export ANQ_TEST_FAIL_RESTORE=""
+export ANQ_TEST_FAIL_RESTORE=""\nexport ANQ_TEST_FAIL_BACKUP=""
 export ANQ_TEST_ARCHIVE_MARKER="ANQ-TEST-ARCHIVE"
 export ANQ_TEST_RELOAD_MARKER="$work/reload.failed.once"
 export ANQ_TEST_ORIGINAL_CONFIG="$work/original.config"
@@ -31,6 +31,7 @@ case " $* " in
     archive="$2"
     printf '%s\n' "$ANQ_TEST_ARCHIVE_MARKER" > "$archive"
     printf 'tar-create\n' >> "$ANQ_TEST_LOG"
+    [[ "${ANQ_TEST_FAIL_BACKUP:-}" != yes ]] || exit 93
     ;;
   *" -tzf "*)
     archive="$2"
@@ -179,6 +180,23 @@ bash "$ANQ_TXN_DIR/rollback.sh" && fail "rollback timer script unexpectedly succ
 grep -q -- '--on-active=60s' "$ANQ_TEST_LOG" || fail "rollback timer script did not schedule a retry"
 grep -q -- '-retry-' "$ANQ_TEST_LOG" || fail "rollback retry unit name was not generated"
 pass "rollback failure preserves the timer and schedules a uniquely named retry"
+
+# Backup failure: partial archive and transaction directory are removed; no timer or config change.
+reset_fixture
+ANQ_TEST_FAIL_BACKUP=yes
+if run_transaction; then fail "injected backup failure unexpectedly succeeded"; fi
+[[ ! -e "$ANQ_TXN_DIR" ]] || fail "partial transaction directory survived backup failure"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "backup failure changed live config"
+if grep -q '^systemd-run ' "$ANQ_TEST_LOG"; then fail "timer was scheduled after backup failure"; fi
+if grep -q '^tar-create
+if run_transaction; then fail "injected timer scheduling failure unexpectedly succeeded"; fi
+[[ "$(cat "$ANQ_STATE")" == aborted ]] || fail "failed schedule did not leave an aborted terminal state"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "schedule failure changed live config"
+pass "timer scheduling failure leaves live config untouched"
+
+echo "NOTE: systemd, sshd, tar and config paths are isolated shims; no host services or /etc/ssh files are touched."
+ "$ANQ_TEST_LOG"; then :; else fail "backup failure was not exercised"; fi
+pass "backup failure cleans partial transaction directory and never schedules timer"
 
 # Scheduling failure: no candidate preparation or config change occurs.
 reset_fixture
