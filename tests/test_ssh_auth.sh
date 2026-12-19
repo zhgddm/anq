@@ -33,16 +33,24 @@ grep -Fq 'Include|Match' "$LIB" || {
   echo "FAIL: Include/Match fail-closed guard missing" >&2
   exit 1
 }
-grep -Fq 'if ! systemd-run --quiet --unit="$unit" --on-active=180s' "$LIB" || {
-  echo "FAIL: guarded rollback timer setup missing" >&2
+grep -Fq 'systemd-run --quiet --unit="$ANQ_UNIT" --on-active=180s' "$LIB" || {
+  echo "FAIL: transaction rollback timer setup missing" >&2
   exit 1
 }
-grep -Fq 'if "$rollback_script"; then' "$LIB" || {
-  echo "FAIL: rollback success must be checked before cancelling timer" >&2
+grep -Fq '_anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_prod_restore' "$LIB" || {
+  echo "FAIL: immediate rollback is not protected by shared transaction lock" >&2
   exit 1
 }
-grep -Fq '保留 180 秒自动回滚计时器' "$LIB" || {
-  echo "FAIL: rollback failure must preserve timer" >&2
+grep -Fq '_anq_confirm_guarded "$ANQ_LOCK" "$ANQ_STATE" "$ANQ_UNIT"' "$LIB" || {
+  echo "FAIL: confirmation is not protected by shared transaction lock" >&2
+  exit 1
+}
+grep -Fq '_anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore' "$LIB" || {
+  echo "FAIL: timer rollback is not protected by shared transaction lock" >&2
+  exit 1
+}
+grep -Fq 'state="$(cat -- "$state_file")"' "$TXN_LIB" || {
+  echo "FAIL: missing transaction state must not default to pending" >&2
   exit 1
 }
 grep -Fq 'tar -tzf "$archive" >/dev/null' "$LIB" || {
