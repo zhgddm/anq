@@ -178,7 +178,12 @@ archive=( "$backup_dir"/fail2ban-*.tar.gz )
 tar -tzf "${archive[0]}" | grep -Fq 'fail2ban-config/jail.local' || { echo "FAIL: backup archive missing config content" >&2; exit 1; }
 out="$(ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_list)"
 grep -Fq 'fail2ban-' <<<"$out" || { echo "FAIL: backup listing omitted archive" >&2; exit 1; }
-echo "PASS: Fail2ban backup requires exact confirmation, validates archive, protects permissions and lists backups"
+grep -Fq '归档完整性：通过' <<<"$out" || { echo "FAIL: valid archive integrity was not reported" >&2; exit 1; }
+grep -Eq 'SHA-256：[0-9a-f]{64}' <<<"$out" || { echo "FAIL: archive SHA-256 was not displayed" >&2; exit 1; }
+printf 'not a tar archive' > "$backup_dir/fail2ban-corrupt.tar.gz"
+out="$(ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_list)"
+grep -Fq '归档完整性：失败' <<<"$out" || { echo "FAIL: corrupt archive was not detected" >&2; exit 1; }
+echo "PASS: Fail2ban backup requires exact confirmation, validates archive, protects permissions, lists backups and detects corruption"
 
 
 
