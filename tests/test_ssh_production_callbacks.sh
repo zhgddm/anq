@@ -188,14 +188,7 @@ if run_transaction; then fail "injected backup failure unexpectedly succeeded"; 
 [[ ! -e "$ANQ_TXN_DIR" ]] || fail "partial transaction directory survived backup failure"
 [[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "backup failure changed live config"
 if grep -q '^systemd-run ' "$ANQ_TEST_LOG"; then fail "timer was scheduled after backup failure"; fi
-if grep -q '^tar-create
-if run_transaction; then fail "injected timer scheduling failure unexpectedly succeeded"; fi
-[[ "$(cat "$ANQ_STATE")" == aborted ]] || fail "failed schedule did not leave an aborted terminal state"
-[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "schedule failure changed live config"
-pass "timer scheduling failure leaves live config untouched"
-
-echo "NOTE: systemd, sshd, tar and config paths are isolated shims; no host services or /etc/ssh files are touched."
- "$ANQ_TEST_LOG"; then :; else fail "backup failure was not exercised"; fi
+grep -q '^tar-create$' "$ANQ_TEST_LOG" || fail "backup failure was not exercised"
 pass "backup failure cleans partial transaction directory and never schedules timer"
 
 # Scheduling failure: no candidate preparation or config change occurs.
