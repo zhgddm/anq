@@ -26,7 +26,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 系统环境检查读取 `/etc/os-release`，识别 Debian 12/13、Ubuntu 22.04/24.04，显示 PID 1/systemd、systemd-run、SSH 服务状态及 SSH、Python、flock 等核心命令和防火墙/Fail2ban 可选命令是否存在；缺少命令时提示 Debian/Ubuntu 对应软件包名称，但不执行 apt 安装、不启停服务、不修改系统配置。\n- 防火墙菜单目前提供只读审计，不编辑或清空规则。Fail2ban 菜单包含只读检查，以及必须逐项完整确认的手动封禁/解封、覆盖配置备份/恢复和受控 reload；不会自动执行这些变更，也不会自动 restart。
 
 限制：
-- 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。GitHub Actions 已执行 shell 语法检查、安装/卸载隔离测试、SSH 事务测试、防火墙审计测试、Fail2ban 审计测试，以及安装器故障注入测试；另增加 Debian 12/13、Ubuntu 22.04/24.04 容器矩阵，对系统识别、安装器和审计测试进行跨发行版验证。容器测试不等于真实 systemd timer 或远程 SSH 登录已验证。
+- 以上变更流程尚未在真实 Debian/Ubuntu VPS 上完成端到端测试。GitHub Actions 已执行 shell 语法检查、安装/卸载隔离测试、SSH 事务测试、防火墙审计测试、Fail2ban 审计测试，以及安装器故障注入测试；另增加 Debian 12/13、Ubuntu 22.04/24.04 容器矩阵，对系统识别、安装器和审计测试进行跨发行版验证。容器测试不等于真实 systemd timer 或远程 SSH 登录已验证；发行版矩阵还使用真实 `sshd -t` / `sshd -T -C` 检查 ANQ 候选配置，验证 root 策略覆盖和普通用户密码认证配置保持不变。
 - 公钥条目存在不等于密钥登录已验证成功。
 - root 策略应用前必须指定真实隧道账号；若该账号密码认证不是 yes，程序会拒绝修改。
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
