@@ -49,6 +49,10 @@ grep -Fq '_anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore' "$L
   echo "FAIL: timer rollback is not protected by shared transaction lock" >&2
   exit 1
 }
+grep -Fq 'source "$ANQ_TXN_DIR/ssh_transaction.sh"' "$LIB" || {
+  echo "FAIL: rollback transaction helper snapshot is missing" >&2
+  exit 1
+}
 grep -Fq 'state="$(cat -- "$state_file")"' "$TXN_LIB" || {
   echo "FAIL: missing transaction state must not default to pending" >&2
   exit 1
