@@ -215,4 +215,34 @@ printf "legacy module\\n" > "$legacy_install/lib/legacy-old.sh"
 ANQ_INSTALL_DIR="$legacy_install" ANQ_BIN_DIR="$legacy_bin" bash "$legacy_src/install.sh" >/dev/null
 [[ -f "$legacy_install/lib/legacy-old.sh" ]] || { echo "FAIL: first upgrade removed untracked legacy file" >&2; exit 1; }
 grep -Fxq "lib/current.sh" "$legacy_install/.anq-manifest" || { echo "FAIL: first upgrade did not create ownership manifest" >&2; exit 1; }
+# If manifest publication fails after stale-file removal, rollback restores the old file and manifest.
+stale_rb="$work/stale-rollback/opt/anq"
+stale_bin="$work/stale-rollback/bin"
+stale_src="$work/stale-rollback/source"
+stale_mock="$work/stale-rollback/mock-bin"
+mkdir -p "$stale_rb/lib" "$stale_bin" "$stale_src/lib" "$stale_mock"
+cp "$src/install.sh" "$stale_src/install.sh"
+printf "# new menu\n" > "$stale_src/menu.sh"
+printf "# new module\n" > "$stale_src/lib/current.sh"
+printf "old menu\n" > "$stale_rb/menu.sh"
+printf "old module\n" > "$stale_rb/lib/current.sh"
+printf "old obsolete\n" > "$stale_rb/lib/obsolete.sh"
+printf "old launcher\n" > "$stale_bin/anq"
+printf "menu.sh\nlib/current.sh\nlib/obsolete.sh\n" > "$stale_rb/.anq-manifest"
+cat > "$stale_mock/mv" <<'MOCK'
+#!/usr/bin/env bash
+count=0
+[[ -f "$ANQ_MV_COUNT_FILE" ]] && read -r count < "$ANQ_MV_COUNT_FILE"
+count=$((count + 1))
+printf "%s\n" "$count" > "$ANQ_MV_COUNT_FILE"
+[[ "$count" != 4 ]] || exit 76
+exec /bin/mv "$@"
+MOCK
+chmod +x "$stale_mock/mv"
+if PATH="$stale_mock:$PATH" ANQ_MV_COUNT_FILE="$work/stale-rollback/count" ANQ_INSTALL_DIR="$stale_rb" ANQ_BIN_DIR="$stale_bin" bash "$stale_src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer ignored manifest publication failure" >&2; exit 1
+fi
+[[ "$(cat "$stale_rb/lib/obsolete.sh")" == "old obsolete" ]] || { echo "FAIL: stale file was not restored after rollback" >&2; exit 1; }
+grep -Fxq "lib/obsolete.sh" "$stale_rb/.anq-manifest" || { echo "FAIL: old manifest was not restored" >&2; exit 1; }
+[[ "$(cat "$stale_rb/menu.sh")" == "old menu" && "$(cat "$stale_rb/lib/current.sh")" == "old module" && "$(cat "$stale_bin/anq")" == "old launcher" ]] || { echo "FAIL: rollback after stale cleanup did not restore old installation" >&2; exit 1; }
 echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
