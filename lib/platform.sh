@@ -33,15 +33,15 @@ _anq_platform_support_status() {
 _anq_platform_command_status() {
   local label="$1" command_name="$2" required="$3" package="${4:-}"
   if command -v "$command_name" >/dev/null 2>&1; then
-    printf '[已安装] %s (%s)\\n' "$label" "$command_name"
+    printf '[已安装] %s (%s)\n' "$label" "$command_name"
   elif [[ "$required" == yes ]]; then
     printf '[缺失-核心] %s (%s)' "$label" "$command_name"
     [[ -z "$package" ]] || printf '；Debian/Ubuntu 软件包：%s' "$package"
-    printf '\\n'
+    printf '\n'
   else
     printf '[缺失-可选] %s (%s)' "$label" "$command_name"
     [[ -z "$package" ]] || printf '；Debian/Ubuntu 软件包：%s' "$package"
-    printf '\\n'
+    printf '\n'
   fi
 }
 
@@ -66,7 +66,7 @@ _anq_platform_audit() {
   init_name="$(ps -p 1 -o comm= 2>/dev/null | tr -d ' ' || true)"
   printf 'PID 1：%s\n' "${init_name:-unknown}"
   if [[ "$init_name" == systemd ]] && command -v systemctl >/dev/null 2>&1; then
-    printf 'systemd：%s\\n' "$(systemctl is-system-running 2>/dev/null || echo unavailable)"
+    printf 'systemd：%s\n' "$(systemctl is-system-running 2>/dev/null || echo unavailable)"
     if command -v systemd-run >/dev/null 2>&1; then
       echo 'systemd-run：已安装（自动回滚调度仍需实际运行环境验证）'
     else
