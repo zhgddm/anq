@@ -197,9 +197,9 @@ for target in "${stale_targets[@]}"; do
   rm -f -- "$target"
 done
 {
-  printf '%s\\n' "menu.sh"
+  printf '%s\n' "menu.sh"
   for target in "${target_files[@]}"; do
-    printf '%s\\n' "${target#"$INSTALL_DIR"/}"
+    printf '%s\n' "${target#"$INSTALL_DIR"/}"
   done
 } > "$txn/payload/manifest"
 chmod 0644 "$txn/payload/manifest"
