@@ -50,10 +50,36 @@ grep -Fq '"$sshd_bin" -t' "$LIB" || {
   exit 1
 }
 
+# Exercise atomic replacement only inside a disposable temporary directory.
+test_dir="$(mktemp -d)"
+trap 'rm -rf "$test_dir"' EXIT
+printf 'original\n' > "$test_dir/sshd_config"
+chmod 0640 "$test_dir/sshd_config"
+printf 'replacement\n' > "$test_dir/replacement"
+_anq_atomic_replace "$test_dir/sshd_config" "$test_dir/replacement"
+[[ "$(cat "$test_dir/sshd_config")" == "replacement" ]] || {
+  echo "FAIL: atomic replacement did not install expected content" >&2
+  exit 1
+}
+[[ "$(stat -c '%a' "$test_dir/sshd_config")" == "640" ]] || {
+  echo "FAIL: atomic replacement did not preserve file mode" >&2
+  exit 1
+}
+printf 'preserve-me\n' > "$test_dir/sshd_config"
+if _anq_atomic_replace "$test_dir/sshd_config" "$test_dir/missing-source"; then
+  echo "FAIL: atomic replacement accepted a missing source" >&2
+  exit 1
+fi
+[[ "$(cat "$test_dir/sshd_config")" == "preserve-me" ]] || {
+  echo "FAIL: failed replacement modified the original file" >&2
+  exit 1
+}
+
 echo "PASS: menu.sh and lib/ssh_auth.sh syntax"
 echo "PASS: required SSH/firewall functions loaded"
 echo "PASS: no global PasswordAuthentication no directive"
 echo "PASS: root-only key policy and Include/Match fail-closed guard"
 echo "PASS: rollback timer guard and rollback-failure preservation"
+echo "PASS: atomic config replacement, mode preservation, and failure safety"
 echo "NOTE: static checks only; no host configuration is changed."
 echo "NOTE: systemd timer behavior and remote authentication still require isolated Debian/Ubuntu integration tests."
