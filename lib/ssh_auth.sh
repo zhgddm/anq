@@ -255,6 +255,20 @@ _anq_atomic_replace() {
 
 # Accept ordinary in-tree Include layouts (notably Debian/Ubuntu drop-ins),
 # but reject Match blocks, symlinked config trees, and includes escaping /etc/ssh.
+_anq_ssh_path_has_symlink_component() {
+  local root="$1" path="$2" current="$1" rest component
+  local -a components
+  [[ "$path" == "$root/"* ]] || return 1
+  rest="${path#"$root/"}"
+  IFS='/' read -r -a components <<< "$rest"
+  for component in "${components[@]}"; do
+    [[ -n "$component" ]] || continue
+    current="$current/$component"
+    [[ ! -L "$current" ]] || return 0
+  done
+  return 1
+}
+
 _anq_ssh_config_layout_supported() {
   local root="${1:-/etc/ssh}" file line rest pattern candidate match canonical rc
   local -a patterns
@@ -263,11 +277,10 @@ _anq_ssh_config_layout_supported() {
     return 1
   }
   root="$(readlink -f -- "$root")" || return 1
-
-  if find "$root" -type l -print -quit 2>/dev/null | grep -q .; then
-    echo "[阻止] SSH 配置树中存在符号链接；无法安全确认 Include 实际目标。" >&2
+  [[ -f "$root/sshd_config" && ! -L "$root/sshd_config" ]] || {
+    echo "[阻止] sshd_config 不存在、不是普通文件或为符号链接。" >&2
     return 1
-  fi
+  }
 
   if grep -RIEq '^[[:space:]]*Match[[:space:]]+' "$root" 2>/dev/null; then
     echo "[阻止] SSH 配置树中存在 Match；当前应用器不自动改写该布局。" >&2
@@ -303,9 +316,13 @@ _anq_ssh_config_layout_supported() {
         }
         while IFS= read -r match; do
           [[ -n "$match" ]] || continue
+          if _anq_ssh_path_has_symlink_component "$root" "$match"; then
+            echo "[阻止] Include 路径包含符号链接：$match" >&2
+            return 1
+          fi
           canonical="$(readlink -f -- "$match")" || return 1
-          [[ "$canonical" == "$root/"* ]] || {
-            echo "[阻止] Include 实际目标超出 SSH 配置目录：$match" >&2
+          [[ "$canonical" == "$root/"* && -f "$canonical" ]] || {
+            echo "[阻止] Include 实际目标不在 SSH 配置目录内或不是普通文件：$match" >&2
             return 1
           }
         done < <(compgen -G "$candidate" || true)
