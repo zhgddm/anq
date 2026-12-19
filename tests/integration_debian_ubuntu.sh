@@ -118,7 +118,9 @@ LogLevel VERBOSE
 EOF
 sshd -t -f "$work/sshd_config" || fail "isolated sshd test config failed syntax validation"
 effective="$(sshd -T -f "$work/sshd_config" -C user=root,host=localhost,addr=127.0.0.1)"
-grep -qx 'permitrootlogin prohibit-password' <<<"$effective" || fail "root policy is not prohibit-password"
+root_policy="$(awk '$1=="permitrootlogin" {print $2; exit}' <<<"$effective")"
+[[ "$root_policy" == prohibit-password || "$root_policy" == without-password ]] ||
+  fail "root policy is not key-only (sshd -T reported: ${root_policy:-missing})"
 grep -qx 'passwordauthentication yes' <<<"$effective" || fail "global password auth was not retained"
 user_effective="$(sshd -T -f "$work/sshd_config" -C "user=$test_user,host=localhost,addr=127.0.0.1")"
 grep -qx 'passwordauthentication yes' <<<"$user_effective" || fail "ordinary account password auth is not yes"
