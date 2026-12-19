@@ -326,7 +326,7 @@ _anq_fail2ban_reload() (
   _anq_f2b_require_root || { echo "重载必须由 root 执行。"; return 1; }
   command -v fail2ban-client >/dev/null 2>&1 || { echo "未找到 fail2ban-client。"; return 1; }
   command -v systemctl >/dev/null 2>&1 || { echo "未找到 systemctl，无法确认服务状态，拒绝重载。"; return 1; }
-  [[ -d "$root" && ! -L "$root" ]] || { echo "配置目录不存在或不安全。"; return 1; }
+  [[ -d "$root" && ! -L "$root" && -d "$dir" && ! -L "$dir" ]] || { echo "配置目录或备份目录不存在/不安全。"; return 1; }
   systemctl is-active --quiet fail2ban || { echo "Fail2ban 服务当前未运行，拒绝执行 reload。"; return 1; }
   _anq_f2b_run 8 fail2ban-client ping >/dev/null 2>&1 || { echo "Fail2ban 服务端无响应，拒绝重载。"; return 1; }
   status="$(_anq_f2b_run 8 fail2ban-client status 2>&1)" || { echo "$status"; echo "无法读取当前运行状态。"; return 1; }
@@ -365,12 +365,15 @@ _anq_fail2ban_reload() (
   read -r -p "输入 RELOAD FAIL2BAN 确认重载: " confirm
   [[ "$confirm" == "RELOAD FAIL2BAN" ]] || { echo "确认不匹配，未执行 reload。"; return 1; }
   command -v flock >/dev/null 2>&1 || { echo "缺少 flock，拒绝重载。"; return 1; }
-  [[ ! -L "$root/.anq-fail2ban.lock" ]] || { echo "锁文件是符号链接，拒绝操作。"; return 1; }
-  exec {lock_fd}>"$root/.anq-fail2ban.lock" || return 1
+  [[ ! -L "$dir/.restore.lock" ]] || { echo "锁文件是符号链接，拒绝操作。"; return 1; }
+  exec {lock_fd}>"$dir/.restore.lock" || return 1
   flock -n "$lock_fd" || { echo "另一个 ANQ Fail2ban 变更事务正在运行。"; return 1; }
   systemctl is-active --quiet fail2ban || { echo "确认期间服务状态发生变化，取消重载。"; return 1; }
-  _anq_f2b_run 30 fail2ban-client reload
-  local reload_rc=$?
+  if _anq_f2b_run 30 fail2ban-client reload; then
+    reload_rc=0
+  else
+    reload_rc=$?
+  fi
   if ((reload_rc != 0)); then
     echo "Fail2ban reload 命令失败（退出码 $reload_rc）；未自动重启服务或修改配置。"
     return 1
