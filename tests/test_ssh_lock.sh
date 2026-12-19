@@ -79,5 +79,18 @@ PATH="$mockbin:$PATH" _anq_cancel_guarded "$lock" "$state" anq-test
 _anq_rollback_guarded "$lock" "$state" rollback_ok
 [[ ! -s "$events" ]] || { echo "FAIL: rollback ran after aborted state" >&2; exit 1; }
 
+# Missing transaction state must fail closed instead of silently becoming pending.
+rm -f "$tmp/missing-state" "$tmp/missing-lock"
+: > "$events"
+if _anq_rollback_guarded "$tmp/missing-lock" "$tmp/missing-state" rollback_ok; then
+  echo "FAIL: rollback accepted a missing state file" >&2; exit 1
+fi
+if PATH="$mockbin:$PATH" _anq_confirm_guarded "$tmp/missing-lock" "$tmp/missing-state" anq-test; then
+  echo "FAIL: confirmation accepted a missing state file" >&2; exit 1
+fi
+[[ ! -e "$tmp/missing-state" && ! -s "$events" ]] || {
+  echo "FAIL: missing state was created or rollback callback ran" >&2; exit 1;
+}
+
 echo "PASS: concurrent lock races, rollback failure, and safe abort state"
 echo "NOTE: systemd scheduling and production SSH policy application remain untested."
