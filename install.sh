@@ -72,6 +72,7 @@ done < <(find "$SOURCE_DIR/lib" -type f -print0)
 
 MANIFEST="$INSTALL_DIR/.anq-manifest"
 declare -a stale_targets=()
+declare -a manifest_seen=()
 if [[ -L "$MANIFEST" || ( -e "$MANIFEST" && ! -f "$MANIFEST" ) ]]; then
   echo "ANQ 安装清单不是普通文件或是符号链接，拒绝升级：$MANIFEST" >&2
   exit 1
@@ -83,6 +84,10 @@ if [[ -f "$MANIFEST" ]]; then
       echo "ANQ 安装清单包含非法路径，拒绝清理或升级：$rel" >&2
       exit 1
     }
+    for seen in "${manifest_seen[@]}"; do
+      [[ "$seen" != "$rel" ]] || { echo "ANQ 安装清单存在重复路径，拒绝升级：$rel" >&2; exit 1; }
+    done
+    manifest_seen+=("$rel")
     target="$INSTALL_DIR/$rel"
     parent="$(dirname -- "$target")"
     while [[ "$parent" == "$INSTALL_DIR/lib" || "$parent" == "$INSTALL_DIR/lib/"* ]]; do
