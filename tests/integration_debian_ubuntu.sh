@@ -93,7 +93,7 @@ mkdir -p "$work/authorized_keys"
 ssh-keygen -q -t ed25519 -N '' -f "$work/client_key"
 ssh-keygen -q -t ed25519 -N '' -f "$work/host_key"
 install -m 0600 "$work/client_key.pub" "$work/authorized_keys/root"
-useradd --no-create-home --shell /bin/sh "$test_user"
+useradd --no-create-home --home-dir /tmp --shell /bin/sh "$test_user"
 test_user_created=1
 user_password="ANQ-test-user-$(cat /proc/sys/kernel/random/uuid)"
 printf '%s:%s\n' "$test_user" "$user_password" | chpasswd
