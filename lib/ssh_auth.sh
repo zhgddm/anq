@@ -219,7 +219,7 @@ _anq_timer_restore() {
 if ! _anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore; then
   if [[ "\$(cat -- "$ANQ_STATE" 2>/dev/null || true)" == rollback_failed ]]; then
     retry_unit="$ANQ_UNIT-retry-\$(date +%s)"
-    systemd-run --quiet --unit="$retry_unit" --on-active=60s /bin/bash "\$0" ||
+    systemd-run --quiet --unit="\$retry_unit" --on-active=60s /bin/bash "\$0" ||
       echo "[严重] 回滚失败且无法安排重试；需要人工介入。" >&2
   fi
   exit 1
