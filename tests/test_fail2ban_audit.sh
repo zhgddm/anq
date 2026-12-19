@@ -223,7 +223,7 @@ valid_name="$(basename "${archive[0]}")"
 out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\n%s\n' "$valid_name" 'RESTORE FAIL2BAN')")"
 grep -Fq '配置恢复成功' <<<"$out" || { echo "FAIL: valid restore did not complete: $out" >&2; exit 1; }
 grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: restore did not restore existing file" >&2; exit 1; }
-grep -Fq 'enabled = true' "$cfg/jail.d/sshd.conf" || { echo "FAIL: restore did not restore drop-in file" >&2; exit 1; }
+grep -Fq 'maxretry = 4' "$cfg/jail.d/sshd.conf" || { echo "FAIL: restore did not restore drop-in file" >&2; exit 1; }
 
 printf '%s\n' '[DEFAULT]' 'bantime = 77h' > "$cfg/jail.local"
 export F2B_TEST_CONFIG_FAIL=1
