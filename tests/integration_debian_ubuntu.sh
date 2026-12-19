@@ -99,8 +99,8 @@ test_user_created=1
 user_password="ANQ-test-user-$(cat /proc/sys/kernel/random/uuid)"
 root_password="ANQ-test-root-$(cat /proc/sys/kernel/random/uuid)"
 printf '%s:%s\n' "$test_user" "$user_password" | chpasswd
-printf '%s:%s\n' root "$root_password" | chpasswd
 root_password_changed=1
+printf '%s:%s\n' root "$root_password" | chpasswd
 install -o "$test_user" -g "$test_user" -m 0600 "$work/client_key.pub" "$work/authorized_keys/$test_user"
 
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
