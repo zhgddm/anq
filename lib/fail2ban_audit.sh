@@ -85,11 +85,11 @@ _anq_fail2ban_jail_settings() {
   if [[ -z "$jail" ]]; then
     local status
     status="$(_anq_f2b_run 8 fail2ban-client status 2>&1)" || {
-      printf '%s\\n' "$status"
+      printf '%s\n' "$status"
       echo "读取 jail 列表失败。"
       return 0
     }
-    jail="$(awk -F: '/Jail list:/ {sub(/^[[:space:]]*/, "", $2); print $2}' <<<"$status" | tr ',' '\\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    jail="$(awk -F: '/Jail list:/ {sub(/^[[:space:]]*/, "", $2); print $2}' <<<"$status" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   elif ! _anq_f2b_jail_exists "$jail"; then
     echo "jail 不存在或未加载。"
     return 1
@@ -99,14 +99,14 @@ _anq_fail2ban_jail_settings() {
   while IFS= read -r jail; do
     [[ -n "$jail" ]] || continue
     echo
-    printf '========== %s 参数（只读） ==========\\n' "$jail"
+    printf '========== %s 参数（只读） ==========\n' "$jail"
     for key in bantime findtime maxretry ignoreip; do
       if output="$(_anq_f2b_run 8 fail2ban-client get "$jail" "$key" 2>&1)"; then
-        printf '%s：\\n%s\\n' "$key" "$output"
+        printf '%s：\n%s\n' "$key" "$output"
       else
         rc=$?
-        printf '%s：当前版本/配置未提供或读取失败（退出码 %s）\\n' "$key" "$rc"
-        [[ -n "$output" ]] && printf '%s\\n' "$output"
+        printf '%s：当前版本/配置未提供或读取失败（退出码 %s）\n' "$key" "$rc"
+        [[ -n "$output" ]] && printf '%s\n' "$output"
       fi
     done
   done <<<"$jail"
