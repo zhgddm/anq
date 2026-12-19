@@ -57,8 +57,10 @@ _anq_policy_transaction() {
 _anq_state_write() {
   local state_file="$1" value="$2" tmp
   [[ -n "$state_file" && -n "$value" ]] || return 2
-  tmp="${state_file}.tmp.$$"
-  ( umask 077; printf '%s\n' "$value" > "$tmp" ) || return 1
+  [[ -f "$state_file" && ! -L "$state_file" ]] || return 1
+  tmp="$(mktemp "$(dirname -- "$state_file")/.anq-state.XXXXXX")" || return 1
+  ( umask 077; printf '%s\n' "$value" > "$tmp" ) || { rm -f -- "$tmp"; return 1; }
+  chmod 0600 "$tmp" || { rm -f -- "$tmp"; return 1; }
   mv -f -- "$tmp" "$state_file"
 }
 
@@ -68,10 +70,10 @@ _anq_rollback_guarded() (
   declare -F "$rollback_callback" >/dev/null || return 2
   command -v flock >/dev/null 2>&1 || return 1
   umask 077
-  mkdir -p -- "$(dirname -- "$lock_file")" || return 1
+  [[ -f "$state_file" && ! -L "$state_file" && ! -L "$lock_file" ]] || { echo "[事务] 状态/锁文件缺失或为符号链接，拒绝操作。" >&2; return 1; }
   exec 9>"$lock_file" || return 1
   flock -x 9 || return 1
-  state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
+  state="$(cat -- "$state_file")"
   case "$state" in
     confirmed|rolled_back|aborted) return 0 ;;
     pending|rollback_failed) ;;
@@ -95,10 +97,10 @@ _anq_confirm_guarded() (
   [[ -n "$lock_file" && -n "$state_file" && -n "$unit" ]] || return 2
   command -v flock >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || return 1
   umask 077
-  mkdir -p -- "$(dirname -- "$lock_file")" || return 1
+  [[ -f "$state_file" && ! -L "$state_file" && ! -L "$lock_file" ]] || { echo "[事务] 状态/锁文件缺失或为符号链接，拒绝操作。" >&2; return 1; }
   exec 9>"$lock_file" || return 1
   flock -x 9 || return 1
-  state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
+  state="$(cat -- "$state_file")"
   if [[ "$state" != pending ]]; then
     echo "[确认失败] 事务状态为 $state，不能确认保留策略。" >&2
     return 1
@@ -117,10 +119,10 @@ _anq_cancel_guarded() (
   [[ -n "$lock_file" && -n "$state_file" && -n "$unit" ]] || return 2
   command -v flock >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || return 1
   umask 077
-  mkdir -p -- "$(dirname -- "$lock_file")" || return 1
+  [[ -f "$state_file" && ! -L "$state_file" && ! -L "$lock_file" ]] || { echo "[事务] 状态/锁文件缺失或为符号链接，拒绝操作。" >&2; return 1; }
   exec 9>"$lock_file" || return 1
   flock -x 9 || return 1
-  state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
+  state="$(cat -- "$state_file")"
   case "$state" in
     pending) _anq_state_write "$state_file" aborted || return 1 ;;
     aborted|rolled_back) ;;
