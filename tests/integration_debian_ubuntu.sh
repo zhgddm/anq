@@ -25,27 +25,20 @@ sshd -t || fail "current sshd configuration is invalid"
 sshd -T >/dev/null || fail "sshd cannot render effective configuration"
 pass "host sshd config parses (read-only; no service reload)"
 
-# The live-auth section intentionally changes a temporary test account and
-# temporarily sets/restores root's password hash. Require an explicit disposable-VM opt-in.
+# The live-auth section creates a temporary account and loopback-only sshd.
+# It never changes the host root password, host sshd config, or host SSH service.
 [[ "${ANQ_DISPOSABLE_VM:-}" == YES ]] || fail "set ANQ_DISPOSABLE_VM=YES only inside a disposable test VM"
-for cmd in ssh ssh-keygen sshpass useradd userdel chpasswd usermod python3; do
+for cmd in ssh ssh-keygen sshpass useradd userdel chpasswd python3; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
 done
 
 work="$(mktemp -d /tmp/anq-integration.XXXXXX)"
-unit="anq-it-rollback-$"
-test_user="anqit_$"
+unit="anq-it-rollback-${BASHPID}"
+test_user="anqit_${BASHPID}"
 sshd_pid=""
 test_user_created=0
-root_hash_saved="$(getent shadow root | cut -d: -f2)"
-root_password_changed=0
 cleanup() {
   if [[ -n "$sshd_pid" ]]; then kill "$sshd_pid" >/dev/null 2>&1 || true; wait "$sshd_pid" 2>/dev/null || true; fi
-  if [[ "$root_password_changed" == 1 ]]; then
-    if ! usermod -p "$root_hash_saved" root; then
-      echo "WARNING: failed to restore original root password hash" >&2
-    fi
-  fi
   if [[ "$test_user_created" == 1 ]]; then userdel "$test_user" >/dev/null 2>&1 || true; fi
   systemctl stop "$unit.timer" "$unit.service" >/dev/null 2>&1 || true
   systemctl reset-failed "$unit.timer" "$unit.service" >/dev/null 2>&1 || true
@@ -97,10 +90,7 @@ install -m 0600 "$work/client_key.pub" "$work/authorized_keys/root"
 useradd --no-create-home --shell /bin/sh "$test_user"
 test_user_created=1
 user_password="ANQ-test-user-$(cat /proc/sys/kernel/random/uuid)"
-root_password="ANQ-test-root-$(cat /proc/sys/kernel/random/uuid)"
 printf '%s:%s\n' "$test_user" "$user_password" | chpasswd
-root_password_changed=1
-printf '%s:%s\n' root "$root_password" | chpasswd
 install -o "$test_user" -g "$test_user" -m 0600 "$work/client_key.pub" "$work/authorized_keys/$test_user"
 
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
@@ -126,7 +116,7 @@ grep -qx 'permitrootlogin prohibit-password' <<<"$effective" || fail "root polic
 grep -qx 'passwordauthentication yes' <<<"$effective" || fail "global password auth was not retained"
 user_effective="$(sshd -T -f "$work/sshd_config" -C "user=$test_user,host=localhost,addr=127.0.0.1")"
 grep -qx 'passwordauthentication yes' <<<"$user_effective" || fail "ordinary account password auth is not yes"
-pass "isolated sshd effective policy: root key-only, ordinary password auth retained"
+pass "isolated sshd policy: root password methods prohibited; ordinary password auth retained"
 
 mkdir -p /run/sshd
 sshd -D -e -f "$work/sshd_config" >"$work/sshd.log" 2>&1 &
@@ -141,16 +131,12 @@ done
 pass "root public-key login succeeded against isolated sshd"
 
 ssh_common=(-o ConnectTimeout=3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$port")
-if sshpass -p "$root_password" ssh "${ssh_common[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no root@127.0.0.1 true >/dev/null 2>&1; then
-  fail "root password login unexpectedly succeeded"
-fi
-pass "root password login was rejected"
-
+# Root password rejection is asserted from OpenSSH effective policy; the host root password is never changed.
 user_result="$(sshpass -p "$user_password" ssh "${ssh_common[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no "$test_user"@127.0.0.1 'printf PASSWORD_AUTH_OK' 2>"$work/user-ssh.err")" ||
   { cat "$work/user-ssh.err" >&2; cat "$work/sshd.log" >&2; fail "ordinary account password login failed"; }
 [[ "$user_result" == PASSWORD_AUTH_OK ]] || fail "ordinary account returned unexpected output"
 pass "ordinary test account password login succeeded"
 
 echo
-echo "LIMIT: this validates a separate loopback sshd instance, not ANQ's live policy-apply"
-echo "and rollback branches. The host sshd config and service were not changed/reloaded."
+echo "LIMIT: root password rejection is verified from sshd effective policy, not by changing the host root password."
+echo "This does not test ANQ live policy-apply branches. Host root password, sshd config, and SSH service are untouched."
