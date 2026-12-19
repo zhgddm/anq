@@ -22,6 +22,7 @@ if _anq_rollback_guarded "$lock" "$marker" rollback_fail; then
 fi
 [[ ! -e "$marker" ]] || { echo "FAIL: failed rollback marked complete" >&2; exit 1; }
 
+ : > "$events"
 (
   exec 8>"$lock"
   flock -x 8
