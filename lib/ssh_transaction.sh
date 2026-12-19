@@ -48,3 +48,43 @@ _anq_policy_transaction() {
   echo "[事务] 用户确认成功，策略事务完成。"
   return 0
 }
+
+#!/usr/bin/env bash
+# Lock primitives for serializing a timer rollback against user confirmation.
+# The rollback callback MUST use _anq_rollback_guarded.
+
+_anq_rollback_guarded() {
+  local lock_file="$1" rolled_back_marker="$2" rollback_callback="$3"
+  [[ -n "$lock_file" && -n "$rolled_back_marker" ]] || return 2
+  exec 9>"$lock_file" || return 1
+  # Confirmation owns the lock: the timer must not modify SSH configuration.
+  if ! flock -n 9; then
+    exec 9>&-
+    return 0
+  fi
+  if "$rollback_callback"; then
+    : > "$rolled_back_marker"
+    return 0
+  fi
+  return 1
+}
+
+_anq_confirm_guarded() {
+  local lock_file="$1" rolled_back_marker="$2" unit="$3"
+  [[ -n "$lock_file" && -n "$rolled_back_marker" && -n "$unit" ]] || return 2
+  command -v flock >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || return 1
+  exec 9>"$lock_file" || return 1
+  flock -x 9 || { exec 9>&-; return 1; }
+  if [[ -e "$rolled_back_marker" ]]; then
+    echo "[确认失败] 自动回滚已经执行；不能确认保留策略。" >&2
+    return 1
+  fi
+  systemctl stop "$unit.timer" || return 1
+  systemctl stop "$unit.service" 2>/dev/null || true
+  if systemctl is-active --quiet "$unit.timer" 2>/dev/null ||
+     systemctl is-active --quiet "$unit.service" 2>/dev/null; then
+    echo "[确认失败] 回滚 timer/service 仍处于活动状态。" >&2
+    return 1
+  fi
+  return 0
+}
