@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 source "$ROOT_DIR/lib/fail2ban_audit.sh"
+_anq_f2b_require_root() { return 0; } # Isolated test fixture; production still requires root.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
@@ -70,7 +71,7 @@ OUT
     else exit 2; fi
     echo "1"
     ;;
-  -t) echo "OK: configuration test is successful" ;;
+  -t) [[ "${F2B_TEST_CONFIG_FAIL:-0}" == "1" ]] && exit 1; echo "OK: configuration test is successful" ;;
   *) exit 2 ;;
 esac
 SH
@@ -146,6 +147,7 @@ echo "PASS: read-only jail bantime/findtime/maxretry/ignoreip inspection"
 cfg="$work/fail2ban-config"
 mkdir -p "$cfg/fail2ban.d" "$cfg/jail.d"
 printf '[DEFAULT]\nbantime = 1h\n' > "$cfg/jail.local"
+printf '[sshd]\nenabled = true\n' > "$cfg/jail.d/sshd.conf"
 printf '[sshd]\nmaxretry = 4\n' > "$cfg/jail.d/sshd.conf"
 ln -s "$cfg/jail.local" "$cfg/jail.d/linked.conf"
 out="$(ANQ_F2B_CONFIG_ROOT="$cfg" _anq_fail2ban_config_preview)"
@@ -213,6 +215,24 @@ if _anq_f2b_backup_validate_archive "$hardlink_archive" "fail2ban-config" >/dev/
   echo "FAIL: archive containing a hardlink was accepted" >&2; exit 1
 fi
 echo "PASS: backup preview scopes restore to override files and rejects symlink/hardlink members"
+
+# Restore replaces only archived overrides and rolls back if the config test fails.
+printf '[DEFAULT]\\nbantime = 99h\\n' > "$cfg/jail.local"
+printf '[sshd]\\nenabled = false\\n' > "$cfg/jail.d/sshd.conf"
+valid_name="$(basename "\${archive[0]}")"
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\\n%s' "$valid_name" 'RESTORE FAIL2BAN')")"
+grep -Fq '配置恢复成功' <<<"$out" || { echo "FAIL: valid restore did not complete: $out" >&2; exit 1; }
+grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: restore did not restore existing file" >&2; exit 1; }
+grep -Fq 'enabled = true' "$cfg/jail.d/sshd.conf" || { echo "FAIL: restore did not restore drop-in file" >&2; exit 1; }
+
+printf '[DEFAULT]\\nbantime = 77h\\n' > "$cfg/jail.local"
+export F2B_TEST_CONFIG_FAIL=1
+if ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_restore <<< "$(printf '%s\\n%s' "$valid_name" 'RESTORE FAIL2BAN')"; then
+  echo "FAIL: syntax failure restore unexpectedly succeeded" >&2; exit 1
+fi
+grep -Fq 'bantime = 77h' "$cfg/jail.local" || { echo "FAIL: failed restore did not roll back prior config" >&2; exit 1; }
+unset F2B_TEST_CONFIG_FAIL
+echo "PASS: Fail2ban restore atomically replaces overrides and rolls back on syntax failure"
 
 
 
