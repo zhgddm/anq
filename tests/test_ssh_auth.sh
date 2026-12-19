@@ -8,6 +8,7 @@ bash -n "$ROOT_DIR/menu.sh"
 bash -n "$LIB"
 bash -n "$TXN_LIB"
 bash -n "$ROOT_DIR/tests/test_ssh_transaction.sh"
+bash -n "$ROOT_DIR/tests/test_ssh_lock.sh"
 
 source "$LIB"
 for fn in ssh_auth_audit ssh_auth_preview ssh_auth_status_detail \
@@ -113,4 +114,5 @@ echo "PASS: candidate sshd syntax validation precedes live config replacement"
 echo "NOTE: static checks only; no host configuration is changed."
 bash "$ROOT_DIR/tests/test_ssh_faults.sh"
 bash "$ROOT_DIR/tests/test_ssh_transaction.sh"
+bash "$ROOT_DIR/tests/test_ssh_lock.sh"
 echo "NOTE: isolated systemd and loopback SSH integration tests still require a disposable Debian/Ubuntu VM."
