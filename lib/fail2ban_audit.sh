@@ -120,7 +120,7 @@ _anq_fail2ban_config_preview() {
 }
 
 _anq_fail2ban_backup_list() {
-  local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}" f size stamp count=0
+  local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}" f size stamp digest count=0
   echo "========== ANQ Fail2ban 配置备份 =========="
   if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
     echo "备份目录不是安全的普通目录，拒绝读取：$dir"
@@ -135,6 +135,15 @@ _anq_fail2ban_backup_list() {
     fi
     size="$(wc -c < "$f" 2>/dev/null)" || size="未知"
     stamp="$(date -r "$f" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '时间未知')"
+    if tar -tzf "$f" >/dev/null 2>&1; then
+      echo "归档完整性：通过（可读取目录）"
+    else
+      echo "归档完整性：失败（文件可能损坏或格式不正确）"
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+      digest="$(sha256sum "$f" 2>/dev/null | awk '{print $1}')"
+      printf 'SHA-256：%s\n' "${digest:-读取失败}"
+    fi
     printf '%s | %s bytes | %s\n' "$f" "$size" "$stamp"
     count=$((count + 1))
   done
