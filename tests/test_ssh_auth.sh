@@ -13,7 +13,7 @@ bash -n "$ROOT_DIR/tests/test_ssh_lock.sh"
 source "$LIB"
 for fn in ssh_auth_audit ssh_auth_preview ssh_auth_status_detail \
           ssh_import_root_key ssh_apply_root_key_policy \
-          _anq_firewall_status _anq_firewall_components; do
+          _anq_firewall_status _anq_firewall_components _anq_iptables_has_filtering; do
   declare -F "$fn" >/dev/null || {
     echo "FAIL: missing function $fn" >&2
     exit 1
@@ -121,6 +121,35 @@ if _anq_ssh_config_layout_supported "$ssh_fixture"; then
   exit 1
 fi
 echo "PASS: safe in-tree Include accepted; Match, external Include and symlink layouts rejected"
+
+# Default ACCEPT policies alone must not be reported as active packet filtering.
+mock_iptables="$test_dir/mock-iptables"
+cat > "$mock_iptables" <<'SH'
+#!/usr/bin/env bash
+printf '%s\\n' '-P INPUT ACCEPT' '-P FORWARD ACCEPT' '-P OUTPUT ACCEPT'
+SH
+chmod +x "$mock_iptables"
+if _anq_iptables_has_filtering "$mock_iptables"; then
+  echo "FAIL: default ACCEPT policies were misclassified as filtering" >&2
+  exit 1
+fi
+cat > "$mock_iptables" <<'SH'
+#!/usr/bin/env bash
+printf '%s\\n' '-P INPUT DROP' '-P FORWARD ACCEPT' '-P OUTPUT ACCEPT'
+SH
+if ! _anq_iptables_has_filtering "$mock_iptables"; then
+  echo "FAIL: DROP default policy was not detected" >&2
+  exit 1
+fi
+cat > "$mock_iptables" <<'SH'
+#!/usr/bin/env bash
+printf '%s\\n' '-P INPUT ACCEPT' '-A INPUT -s 192.0.2.0/24 -j DROP'
+SH
+if ! _anq_iptables_has_filtering "$mock_iptables"; then
+  echo "FAIL: explicit filtering rule was not detected" >&2
+  exit 1
+fi
+echo "PASS: iptables detector ignores default ACCEPT but detects DROP and explicit rules"
 
 # Exercise atomic replacement only inside the same disposable temporary directory.
 printf 'original\n' > "$test_dir/sshd_config"
