@@ -10,6 +10,10 @@ pass() { echo "PASS: $*"; }
 [[ -r /etc/os-release ]] || fail "cannot identify operating system"
 . /etc/os-release
 case "${ID:-}" in debian|ubuntu) ;; *) fail "supported OS is Debian/Ubuntu, found ${ID:-unknown}";; esac
+[[ "${ANQ_DISPOSABLE_VM:-}" == YES ]] || fail "set ANQ_DISPOSABLE_VM=YES only inside a disposable test VM"
+
+# OpenSSH requires this runtime directory even for sshd -t on minimal VMs.
+install -d -m 0755 /run/sshd || fail "cannot prepare /run/sshd"
 
 for cmd in sshd systemctl systemd-run tar; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
@@ -33,7 +37,6 @@ pass "host sshd config parses (read-only; no service reload)"
 
 # The live-auth section creates a temporary account and loopback-only sshd.
 # It never changes the host root password, host sshd config, or host SSH service.
-[[ "${ANQ_DISPOSABLE_VM:-}" == YES ]] || fail "set ANQ_DISPOSABLE_VM=YES only inside a disposable test VM"
 for cmd in ssh ssh-keygen sshpass useradd userdel chpasswd python3; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
 done
