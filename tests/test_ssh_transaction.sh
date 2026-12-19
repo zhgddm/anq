@@ -12,7 +12,7 @@ record() { printf '%s\n' "$1" >> "$log"; }
 phase() {
   local name="$1"
   record "$name"
-  [[ "$fail_at" != "$name" ]]
+  [[ " $fail_at " != *" $name "* ]]
 }
 cb_backup() { phase backup; }
 cb_schedule() { phase schedule; }
@@ -56,7 +56,7 @@ reset_case reload
 expect_failure reload
 [[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nrollback\ncancel' ]] || { echo "FAIL: reload failure rollback order" >&2; exit 1; }
 
-reset_case rollback
+reset_case "validate rollback"
 expect_failure validate
 [[ "$(cat "$log") == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback' ]] || { echo "FAIL: rollback failure must retain timer" >&2; exit 1; }
 
