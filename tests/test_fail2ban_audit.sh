@@ -185,6 +185,19 @@ out="$(ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_list)"
 grep -Fq '归档完整性：失败' <<<"$out" || { echo "FAIL: corrupt archive was not detected" >&2; exit 1; }
 echo "PASS: Fail2ban backup requires exact confirmation, validates archive, protects permissions, lists backups and detects corruption"
 
+# Archive preview must only accept entries under the expected root.
+valid_name="$(basename "${archive[0]}")"
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_preview <<< "$valid_name")"
+grep -Fq '归档路径检查：通过' <<<"$out" || { echo "FAIL: valid backup preview was rejected" >&2; exit 1; }
+grep -Fq '仅预览，不解压' <<<"$out" || { echo "FAIL: preview did not state non-extraction boundary" >&2; exit 1; }
+printf 'payload\n' > "$work/payload"
+bad_archive="$backup_dir/fail2ban-20990101-010101.tar.gz"
+tar -czf "$bad_archive" --transform='s|^payload$|fail2ban-config/../../escape|' -C "$work" payload
+if _anq_f2b_backup_validate_archive "$bad_archive" "fail2ban-config" >/dev/null 2>&1; then
+  echo "FAIL: path traversal archive was accepted" >&2; exit 1
+fi
+echo "PASS: backup preview validates archive root and rejects path traversal entries"
+
 
 
 # Empty selection must split the comma-separated jail list into separate records.
