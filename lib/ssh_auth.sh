@@ -91,7 +91,7 @@ _anq_firewall_status() {
   if command -v firewall-cmd >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then found+=("firewalld 运行中"); fi
   if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -qE '^[[:space:]]*(table|chain|rule|type|hook)'; then found+=("nftables 有规则"); fi
   if command -v iptables >/dev/null 2>&1 && iptables -S 2>/dev/null | grep -qE '^-A |^-P '; then found+=("iptables 有规则"); fi
-  if (("${#found[@]}" > 0)); then
+  if [[ ${#found[@]} -gt 0 ]]; then
     local IFS='；'
     printf '%s' "${found[*]}"
   else
