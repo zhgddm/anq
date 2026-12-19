@@ -104,4 +104,36 @@ if find "$rollback_install" -maxdepth 1 -name '.anq-install.*' -print -quit | gr
   echo "FAIL: successful rollback left a transaction directory" >&2; exit 1
 fi
 
+
+# If a rollback rename also fails, keep the transaction snapshot for manual recovery.
+failed_install="$work/rollback-failed/opt/anq"
+failed_bin="$work/rollback-failed/bin"
+failed_mock="$work/rollback-failed/mock-bin"
+mkdir -p "$failed_install/lib" "$failed_bin" "$failed_mock"
+printf 'preserve menu\n' > "$failed_install/menu.sh"
+printf 'preserve module\n' > "$failed_install/lib/test.sh"
+printf 'preserve launcher\n' > "$failed_bin/anq"
+cat > "$failed_mock/mv" <<'MOCK'
+#!/usr/bin/env bash
+count=0
+[[ -f "$ANQ_MV_COUNT_FILE" ]] && read -r count < "$ANQ_MV_COUNT_FILE"
+count=$((count + 1))
+printf '%s\n' "$count" > "$ANQ_MV_COUNT_FILE"
+if [[ "$count" == 2 || "$count" == 5 ]]; then exit 74; fi
+exec /bin/mv "$@"
+MOCK
+chmod +x "$failed_mock/mv"
+failed_count="$work/rollback-failed/mv-count"
+if PATH="$failed_mock:$PATH" ANQ_MV_COUNT_FILE="$failed_count" \
+  ANQ_INSTALL_DIR="$failed_install" ANQ_BIN_DIR="$failed_bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer ignored injected rollback failure" >&2; exit 1
+fi
+txn_dir="$(find "$failed_install" -maxdepth 1 -type d -name '.anq-install.*' -print -quit)"
+[[ -n "$txn_dir" && -f "$txn_dir/previous/0" ]] || {
+  echo "FAIL: installer did not preserve snapshot after rollback failure" >&2; exit 1;
+}
+[[ "$(cat "$txn_dir/previous/0")" == "preserve menu" ]] || {
+  echo "FAIL: preserved rollback snapshot has unexpected content" >&2; exit 1;
+}
+
 echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
