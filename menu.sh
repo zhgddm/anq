@@ -1,24 +1,119 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/lib/ssh_auth.sh"
-pause() { read -r -p "按回车返回菜单..." _; }
+
+pause() { printf '\n'; read -r -p "按回车返回..." _; }
+status_value() { printf '%s' "${1:-未知}"; }
+
+show_dashboard() {
+  local sshd_bin cfg pass pub root_login key_count fail2ban firewall
+  echo "========== ANQ VPS 安全管理 =========="
+  echo
+  if sshd_bin="$(_anq_sshd_bin 2>/dev/null)"; then
+    if cfg="$("$sshd_bin" -T 2>/dev/null)"; then
+      pass="$(awk '$1=="passwordauthentication"{print $2;exit}' <<<"$cfg")"
+      pub="$(awk '$1=="pubkeyauthentication"{print $2;exit}' <<<"$cfg")"
+      root_login="$(awk '$1=="permitrootlogin"{print $2;exit}' <<<"$cfg")"
+      key_count="$(_anq_count_root_keys)"
+      printf 'SSH 密码登录：%s（全局有效值）\n' "${pass:-未知}"
+      printf 'SSH 密钥登录：%s；root 公钥条目：%s\n' "${pub:-未知}" "$key_count"
+      printf 'root 登录策略：%s\n' "${root_login:-未知}"
+    else
+      echo "SSH 状态：配置检查失败"
+    fi
+  else
+    echo "SSH 状态：未检测到 sshd"
+  fi
+
+  if command -v fail2ban-client >/dev/null 2>&1; then
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet fail2ban 2>/dev/null; then
+      fail2ban="运行中"
+    else
+      fail2ban="已安装，未确认运行"
+    fi
+  else
+    fail2ban="未安装"
+  fi
+  printf 'SSH 防爆破：%s\n' "$fail2ban"
+
+  firewall="$(_anq_firewall_status)"
+  printf '防火墙：%s\n' "$firewall"
+  echo
+  echo "--------------------------------------"
+  echo "1. SSH 密钥登录管理"
+  echo "2. SSH 防爆破管理"
+  echo "3. 防火墙管理"
+  echo "0. 退出"
+}
+
+ssh_menu() {
+  local choice
+  while true; do
+    clear 2>/dev/null || true
+    ssh_auth_status_detail
+    echo "--------------------------------------"
+    echo "1. SSH 认证详细检查（只读）"
+    echo "2. root 密钥登录策略预览（只读）"
+    echo "0. 返回上一级"
+    read -r -p "请选择: " choice
+    case "$choice" in
+      1) ssh_auth_audit; pause ;;
+      2) ssh_auth_preview; pause ;;
+      0) return ;;
+      *) echo "无效选项"; sleep 1 ;;
+    esac
+  done
+}
+
+fail2ban_menu() {
+  local choice
+  while true; do
+    clear 2>/dev/null || true
+    echo "========== SSH 防爆破管理 =========="
+    if command -v fail2ban-client >/dev/null 2>&1; then
+      if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet fail2ban 2>/dev/null; then
+        echo "Fail2ban：运行中"
+        fail2ban-client status 2>&1 || true
+      else
+        echo "Fail2ban：已安装，未运行"
+      fi
+    else
+      echo "Fail2ban：未安装"
+    fi
+    echo
+    echo "当前版本仅检测状态，不自动安装或启停服务。"
+    echo "0. 返回上一级"
+    read -r -p "请选择: " choice
+    case "$choice" in 0) return ;; *) echo "无效选项"; sleep 1 ;; esac
+  done
+}
+
+firewall_menu() {
+  local choice
+  while true; do
+    clear 2>/dev/null || true
+    echo "========== 防火墙管理 =========="
+    echo "综合状态：$(_anq_firewall_status)"
+    echo
+    _anq_firewall_components
+    echo
+    echo "安全说明：本阶段只读取状态，不会启停服务、添加/删除规则或清空规则。"
+    echo "0. 返回上一级"
+    read -r -p "请选择: " choice
+    case "$choice" in 0) return ;; *) echo "无效选项"; sleep 1 ;; esac
+  done
+}
 
 while true; do
   clear 2>/dev/null || true
-  cat <<'EOF'
-====================================
-          ANQ 主机安全管理
-====================================
-1. SSH 认证现状检查（只读）
-2. SSH root 密钥登录策略预览（只读）
-3. 退出
-EOF
+  show_dashboard
   read -r -p "请选择: " choice
   case "$choice" in
-    1) ssh_auth_audit; pause ;;
-    2) ssh_auth_preview; pause ;;
-    3|q|Q) exit 0 ;;
+    1) ssh_menu ;;
+    2) fail2ban_menu ;;
+    3) firewall_menu ;;
+    0|q|Q) exit 0 ;;
     *) echo "无效选项"; sleep 1 ;;
   esac
 done
