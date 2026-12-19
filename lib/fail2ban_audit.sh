@@ -151,8 +151,7 @@ _anq_fail2ban_backup_list() {
 }
 
 _anq_f2b_backup_validate_archive() {
-  local archive="$1" expected_root="$2" entry listing type seen=0
-  local -A seen_paths=()
+  local archive="$1" expected_root="$2" entry listing type seen=0 duplicates
   [[ -f "$archive" && ! -L "$archive" ]] || {
     echo "备份文件不是普通文件或是符号链接，拒绝读取。"
     return 1
@@ -174,15 +173,15 @@ _anq_f2b_backup_validate_archive() {
       echo "归档包含预期配置目录之外的条目，拒绝使用：$entry"
       return 1
     }
-    [[ -z "${seen_paths[$entry]+x}" ]] || {
-      echo "归档包含重复路径条目，拒绝使用：$entry"
-      return 1
-    }
-    seen_paths["$entry"]=1
     seen=1
   done < <(tar -tzf "$archive")
   [[ "$seen" -eq 1 ]] || {
     echo "归档为空，拒绝使用。"
+    return 1
+  }
+  duplicates="$(tar -tzf "$archive" | sort | uniq -d)" || return 1
+  [[ -z "$duplicates" ]] || {
+    echo "归档包含重复路径条目，拒绝使用：$duplicates"
     return 1
   }
   listing="$(tar -tvzf "$archive" 2>/dev/null)" || {
