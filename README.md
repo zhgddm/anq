@@ -83,6 +83,6 @@ MIT
 
 ### 回滚与确认互斥锁测试
 
-`tests/test_ssh_lock.sh` 使用临时目录和 `flock` 验证回滚回调与确认方持锁时不会同时执行，并检查回滚完成标记。主测试 `tests/test_ssh_auth.sh` 会自动运行该测试。
+`tests/test_ssh_lock.sh` 使用临时目录、并发子进程和 `flock` 实际制造两种锁竞争顺序：回滚先取得锁时确认必须失败；确认先取得锁时排队的回滚必须读取 `confirmed` 状态并退出。测试还覆盖回滚失败状态和安装前 `aborted` 状态。主测试 `tests/test_ssh_auth.sh` 会自动运行该测试。
 
 注意：目前事务库已提供共享 `flock` 与持久状态转换（pending、rolling_back、rolled_back、confirmed、rollback_failed），并用测试覆盖回滚先取得锁、确认先取得锁及回滚失败。它仍未接入 `ssh_apply_root_key_policy()` 的实际回滚脚本和确认流程；生产计时器竞态尚未修复，菜单策略应用仍不可用于生产。
