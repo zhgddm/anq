@@ -258,7 +258,8 @@ _anq_fail2ban_backup_preview() {
 _anq_fail2ban_backup_create() {
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
-  local stamp tmp final confirm
+  local stamp tmp final confirm base candidate dirpath rel
+  local -a members=()
   echo "========== 创建 Fail2ban 配置备份 =========="
   if [[ ! -d "$root" || -L "$root" ]]; then
     echo "配置目录不存在或为符号链接，拒绝备份：$root"
@@ -272,15 +273,34 @@ _anq_fail2ban_backup_create() {
     echo "无法创建或保护备份目录。"
     return 1
   fi
+  base="$(basename "$root")"
+  members=("$base")
+  for dirpath in "$root/fail2ban.d" "$root/jail.d"; do
+    if [[ -L "$dirpath" ]]; then
+      echo "覆盖配置目录是符号链接，拒绝备份：$dirpath"
+      return 1
+    fi
+    [[ -d "$dirpath" ]] && members+=("$base/${dirpath##*/}")
+  done
+  for candidate in "$root/fail2ban.local" "$root/jail.local" "$root"/fail2ban.d/*.conf "$root"/jail.d/*.conf; do
+    [[ -e "$candidate" || -L "$candidate" ]] || continue
+    if [[ -L "$candidate" || ! -f "$candidate" ]]; then
+      echo "[跳过] 符号链接或非普通覆盖文件：$candidate"
+      continue
+    fi
+    rel="${candidate#"$root"/}"
+    members+=("$base/$rel")
+  done
   stamp="$(date '+%Y%m%d-%H%M%S')"
   final="$dir/fail2ban-$stamp.tar.gz"
   if [[ -e "$final" || -L "$final" ]]; then
     echo "同名备份已存在，拒绝覆盖：$final"
     return 1
   fi
-  echo "将只归档配置目录：$root"
+  echo "将只备份 local/drop-in 覆盖配置，不包含默认配置及其他目录。"
   echo "备份位置：$final"
-  echo "归档包含配置文件及其权限/时间信息；不会修改配置或重载服务。"
+  printf '备份条目：%s\n' "${members[@]}"
+  echo "不会修改配置或重载服务。"
   read -r -p "输入 BACKUP FAIL2BAN 确认: " confirm
   [[ "$confirm" == "BACKUP FAIL2BAN" ]] || {
     echo "确认内容不匹配，未创建备份。"
@@ -290,7 +310,7 @@ _anq_fail2ban_backup_create() {
     echo "无法创建临时备份文件。"
     return 1
   }
-  if ! tar -czf "$tmp" -C "$(dirname "$root")" "$(basename "$root")"; then
+  if ! tar --no-recursion -czf "$tmp" -C "$(dirname "$root")" -- "${members[@]}"; then
     rm -f -- "$tmp"
     echo "归档失败，已清理临时文件。"
     return 1
@@ -301,7 +321,7 @@ _anq_fail2ban_backup_create() {
     return 1
   fi
   echo "备份创建成功：$final"
-  echo "注意：当前仅实现备份与列表；尚未实现恢复。"
+  echo "当前仅支持创建、列表和预览；尚未实现恢复写入。"
 }
 
 _anq_fail2ban_jail_settings() {
