@@ -82,6 +82,18 @@ cat > "$work/bin/mv" <<'SH'
 if [[ "${ANQ_TEST_FAIL:-}" == install ]]; then exit 91; fi
 exec /bin/mv "$@"
 SH
+cat > "$work/bin/install" <<'SH'
+#!/usr/bin/env bash
+args=()
+while (($#)); do
+  case "$1" in
+    -o|-g) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec "$ANQ_REAL_INSTALL" "${args[@]}"
+SH
+export ANQ_REAL_INSTALL="$(command -v install)"
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$real_path"
 export ANQ_TEST_LOG
