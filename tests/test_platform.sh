@@ -9,7 +9,8 @@ PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
 ID=debian
 VERSION_ID="12"
 EOF
-ANQ_OS_RELEASE_FILE="$work/debian12" source "$ROOT_DIR/lib/platform.sh"
+ANQ_OS_RELEASE_FILE="$work/debian12"
+source "$ROOT_DIR/lib/platform.sh"
 [[ "$(_anq_platform_id)" == debian ]] || { echo "FAIL: Debian ID parsing" >&2; exit 1; }
 [[ "$(_anq_platform_version)" == 12 ]] || { echo "FAIL: quoted version parsing" >&2; exit 1; }
 [[ "$(_anq_platform_support_status "$(_anq_platform_id)" "$(_anq_platform_version)")" == supported ]] || {
