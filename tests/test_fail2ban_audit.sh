@@ -49,7 +49,7 @@ OUT
     ;;
   get)
     jail="$2"; key="$3"
-    [[ "$jail" == "sshd" ]] || exit 2
+    [[ "$jail" == "sshd" || "$jail" == "nginx-http-auth" ]] || exit 2
     case "$key" in
       bantime) echo "3600" ;;
       findtime) echo "600" ;;
