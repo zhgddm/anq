@@ -259,11 +259,70 @@ _anq_f2b_require_root() {
   [[ "${EUID:-$(id -u)}" -eq 0 ]]
 }
 
+_anq_f2b_restore_recover_txn() {
+  local root="$1" txn="$2" line kind rel target parent tmp i failed=0
+  local -a records=()
+  [[ -d "$root" && ! -L "$root" && -d "$txn" && ! -L "$txn" ]] || return 1
+  [[ -f "$txn/journal" && ! -L "$txn/journal" ]] || return 1
+  mapfile -t records < "$txn/journal"
+  for ((i=${#records[@]}-1; i>=0; i--)); do
+    line="${records[$i]}"
+    kind="${line%%|*}"; rel="${line#*|}"
+    [[ "$rel" =~ ^(fail2ban\.local|jail\.local|fail2ban\.d/[A-Za-z0-9_.-]+\.conf|jail\.d/[A-Za-z0-9_.-]+\.conf)$ ]] || { failed=1; continue; }
+    target="$root/$rel"; parent="$(dirname "$target")"
+    [[ -d "$parent" && ! -L "$parent" ]] || { failed=1; continue; }
+    if [[ "$kind" == EXIST ]]; then
+      [[ -f "$txn/previous/$rel" && ! -L "$txn/previous/$rel" ]] || { failed=1; continue; }
+      [[ ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] || { failed=1; continue; }
+      tmp="$(mktemp "$parent/.anq-recover.XXXXXX")" || { failed=1; continue; }
+      cp -a -- "$txn/previous/$rel" "$tmp" && mv -fT -- "$tmp" "$target" || { rm -f -- "$tmp"; failed=1; }
+    elif [[ "$kind" == NEW ]]; then
+      if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then failed=1
+      elif [[ -e "$target" ]]; then rm -f -- "$target" || failed=1
+      fi
+    else failed=1
+    fi
+  done
+  if [[ "$failed" -eq 0 ]] && _anq_f2b_run 15 fail2ban-client -t; then
+    rm -rf -- "$txn"
+    echo "中断事务已恢复到原配置，语法检查通过。"
+    return 0
+  fi
+  echo "事务恢复未完成，快照与日志保留在：$txn"
+  return 1
+}
+
+_anq_fail2ban_restore_recover() {
+  local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}" dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
+  local txn choice confirm lock_fd
+  [[ "${EUID:-$(id -u)}" -eq 0 && -d "$root" && ! -L "$root" && -d "$dir" && ! -L "$dir" ]] || return 1
+  command -v flock >/dev/null 2>&1 || { echo "缺少 flock。"; return 1; }
+  [[ ! -L "$dir/.restore.lock" ]] || return 1
+  exec {lock_fd}>"$dir/.restore.lock" || return 1
+  flock -n "$lock_fd" || { echo "另一个恢复事务正在运行。"; return 1; }
+  local -a pending=()
+  shopt -s nullglob
+  for txn in "$dir"/.restore.*; do
+    [[ -d "$txn" && ! -L "$txn" && -f "$txn/journal" && ! -L "$txn/journal" ]] && pending+=("$txn")
+  done
+  shopt -u nullglob
+  ( ( ${#pending[@]} > 0 ) ) || { echo "没有发现带日志的中断事务。"; return 0; }
+  printf '发现未完成事务：\n'
+  for txn in "${pending[@]}"; do printf '  %s\n' "$(basename "$txn")"; done
+  read -r -p "输入事务目录名（留空取消）: " choice
+  [[ "$choice" =~ ^\.restore\.[A-Za-z0-9]+$ ]] || return 1
+  txn="$dir/$choice"
+  [[ -d "$txn" && ! -L "$txn" && -f "$txn/journal" && ! -L "$txn/journal" ]] || return 1
+  read -r -p "输入 RECOVER FAIL2BAN 确认回滚原配置: " confirm
+  [[ "$confirm" == "RECOVER FAIL2BAN" ]] || return 1
+  _anq_f2b_restore_recover_txn "$root" "$txn"
+}
+
 _anq_fail2ban_backup_restore() {
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
   local expected_root choice archive txn stage previous local_archive
-  local entry rel src target parent tmp mode uid gid confirm
+  local entry rel src target parent tmp mode uid gid confirm lock_fd journal
   local count=0 failed=0 rollback_failed=0
   local -a restore_files=() applied=() created_dirs=()
   echo "========== Fail2ban 配置恢复 =========="
@@ -279,6 +338,10 @@ _anq_fail2ban_backup_restore() {
     echo "配置目录或备份目录不存在/不安全，拒绝恢复。"
     return 1
   }
+  command -v flock >/dev/null 2>&1 || { echo "缺少 flock，拒绝恢复。"; return 1; }
+  [[ ! -L "$dir/.restore.lock" ]] || { echo "恢复锁文件是符号链接，拒绝操作。"; return 1; }
+  exec {lock_fd}>"$dir/.restore.lock" || return 1
+  flock -n "$lock_fd" || { echo "另一个恢复事务正在运行。"; return 1; }
   expected_root="$(basename "$root")"
   echo "可用备份："
   for archive in "$dir"/fail2ban-*.tar.gz; do
@@ -299,8 +362,11 @@ _anq_fail2ban_backup_restore() {
   chmod 700 "$txn" || { rm -rf -- "$txn"; return 1; }
   stage="$txn/extracted"
   previous="$txn/previous"
+  journal="$txn/journal"
   local_archive="$txn/archive.tar.gz"
   mkdir -m 700 "$stage" "$previous" || { rm -rf -- "$txn"; return 1; }
+  : > "$journal" || { rm -rf -- "$txn"; return 1; }
+  chmod 600 "$journal" || { rm -rf -- "$txn"; return 1; }
   if ! cp -- "$archive" "$local_archive" || ! chmod 600 "$local_archive"; then
     rm -rf -- "$txn"
     echo "无法安全暂存备份文件。"
@@ -404,6 +470,12 @@ _anq_fail2ban_backup_restore() {
       else
         mode=640; uid=0; gid=0
       fi
+      if [[ -f "$target" && ! -L "$target" ]]; then
+        printf 'EXIST|%s\n' "$rel" >> "$journal" || { rm -f -- "$tmp"; failed=1; break; }
+      else
+        printf 'NEW|%s\n' "$rel" >> "$journal" || { rm -f -- "$tmp"; failed=1; break; }
+      fi
+      sync -f "$journal" 2>/dev/null || sync
       if ! install -o "$uid" -g "$gid" -m "$mode" -- "$src" "$tmp" ||
          ! mv -fT -- "$tmp" "$target"; then
         rm -f -- "$tmp"
