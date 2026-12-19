@@ -188,7 +188,7 @@ echo "PASS: Fail2ban backup requires exact confirmation, validates archive, prot
 # Archive preview must only accept entries under the expected root.
 valid_name="$(basename "${archive[0]}")"
 out="$(ANQ_F2B_CONFIG_ROOT="$cfg" ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_preview <<< "$valid_name")"
-grep -Fq '归档路径检查：通过' <<<"$out" || { echo "FAIL: valid backup preview was rejected" >&2; exit 1; }
+grep -Fq '归档路径与成员类型检查：通过' <<<"$out" || { echo "FAIL: valid backup preview was rejected" >&2; exit 1; }
 grep -Fq '仅预览，不解压' <<<"$out" || { echo "FAIL: preview did not state non-extraction boundary" >&2; exit 1; }
 printf 'payload\n' > "$work/payload"
 bad_archive="$backup_dir/fail2ban-20990101-010101.tar.gz"
