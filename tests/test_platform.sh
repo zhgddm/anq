@@ -64,4 +64,9 @@ _ANQ_PLATFORM_OS_RELEASE="$work/untrusted"
 _anq_platform_id >/dev/null
 [[ ! -e "$work/should-not-exist" ]] || { echo "FAIL: os-release parser executed file content" >&2; exit 1; }
 
+hint="$(_anq_platform_command_status 'test utility' anq_command_that_does_not_exist yes anq-test-package)"
+grep -q 'Debian/Ubuntu 软件包：anq-test-package' <<<"$hint" || {
+  echo "FAIL: missing command did not show Debian/Ubuntu package hint" >&2; exit 1;
+}
+
 echo "PASS: Debian/Ubuntu release parsing, supported-version matrix, and data-only os-release handling"
