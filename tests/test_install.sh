@@ -66,6 +66,7 @@ ln -s "$work/source-link/payload.sh" "$src/lib/linked.sh"
 if ANQ_INSTALL_DIR="$work/another/anq" ANQ_BIN_DIR="$work/another/bin" bash "$src/install.sh" >/dev/null 2>&1; then
   echo "FAIL: installer accepted symlink in source lib" >&2; exit 1
 fi
+rm -f "$src/lib/linked.sh"
 
 
 # Inject a publication failure after the menu was replaced; all prior files must be restored.
