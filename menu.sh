@@ -54,11 +54,15 @@ ssh_menu() {
     echo "--------------------------------------"
     echo "1. SSH 认证详细检查（只读）"
     echo "2. root 密钥登录策略预览（只读）"
+    echo "3. 导入手机 SSH 公钥"
+    echo "4. 应用 root 仅密钥登录策略（带自动回滚）"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
     case "$choice" in
       1) ssh_auth_audit; pause ;;
       2) ssh_auth_preview; pause ;;
+      3) ssh_import_root_key || true; pause ;;
+      4) ssh_apply_root_key_policy || true; pause ;;
       0) return ;;
       *) echo "无效选项"; sleep 1 ;;
     esac
