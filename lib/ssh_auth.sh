@@ -282,7 +282,7 @@ _anq_ssh_config_layout_supported() {
     return 1
   }
 
-  if grep -RIEq '^[[:space:]]*Match[[:space:]]+' "$root" 2>/dev/null; then
+  if grep -rIEq '^[[:space:]]*Match[[:space:]]+' "$root" 2>/dev/null; then
     echo "[阻止] SSH 配置树中存在 Match；当前应用器不自动改写该布局。" >&2
     return 1
   else
