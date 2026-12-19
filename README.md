@@ -21,6 +21,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - root 仅密钥登录策略应用流程：通过事务协调器执行备份、180 秒自动回滚、候选配置检查、原子安装、有效配置验证、SSH 重载和二次会话确认；回滚服务与确认共用状态文件和 flock 锁；回滚失败时进入 rollback_failed 并尝试每 60 秒重试。
 - SSH 配置布局检查：支持配置树内的普通 Include/drop-in（包括 Debian/Ubuntu 常见的 sshd_config.d）；发现 Match、配置树符号链接、引号形式 Include 或指向 /etc/ssh 之外的 Include 时 fail closed，不自动应用策略。
 - 公钥导入会拒绝 authorized_keys 符号链接/非普通文件，使用同目录临时文件与原子替换，避免覆盖硬链接指向的其他文件；原文件先备份。
+- 防火墙只读审计：查看 IPv4/IPv6 iptables 过滤链策略与端口/NAT 规则、nftables base chain/hook/policy 与 NAT 规则、本机 TCP/UDP 监听套接字；命令设有超时保护，不执行规则变更。
 - 防火墙与 Fail2ban 菜单目前只读，不会自动启停或改规则。
 
 限制：
@@ -28,7 +29,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 公钥条目存在不等于密钥登录已验证成功。
 - root 策略应用前必须指定真实隧道账号；若该账号密码认证不是 yes，程序会拒绝修改。
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
-- 目前尚未实现完整防火墙规则编辑、Fail2ban 配置管理和完整跨版本 CI。
+- 目前尚未实现防火墙规则编辑、端口/转发冲突的自动判定、Fail2ban 配置管理和完整跨版本 CI。当前防火墙审计只展示本机可见规则与监听，不会判断云厂商安全组或上游 NAT。
 
 ## 隔离集成测试
 
