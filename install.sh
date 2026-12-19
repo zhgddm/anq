@@ -31,7 +31,7 @@ for dir in "$INSTALL_DIR/lib" "$INSTALL_DIR/logs" "$INSTALL_DIR/backups"; do
     exit 1
   fi
 done
-if [[ -e "$INSTALL_DIR/menu.sh" && ( -L "$INSTALL_DIR/menu.sh" || ! -f "$INSTALL_DIR/menu.sh" ) ]]; then
+if [[ -L "$INSTALL_DIR/menu.sh" || ( -e "$INSTALL_DIR/menu.sh" && ! -f "$INSTALL_DIR/menu.sh" ) ]]; then
   echo "现有菜单目标不是普通文件或是符号链接，拒绝覆盖：$INSTALL_DIR/menu.sh" >&2
   exit 1
 fi
@@ -49,7 +49,7 @@ done < <(find "$SOURCE_DIR/lib" -type f -print0)
 while IFS= read -r -d '' file; do
   rel="${file#"$SOURCE_DIR"/}"
   target="$INSTALL_DIR/$rel"
-  if [[ -e "$target" && ( -L "$target" || ! -f "$target" ) ]]; then
+  if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
     echo "现有模块目标不是普通文件或是符号链接，拒绝覆盖：$target" >&2
     exit 1
   fi
