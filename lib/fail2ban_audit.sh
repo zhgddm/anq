@@ -71,6 +71,54 @@ _anq_fail2ban_config_audit() {
 }
 
 
+_anq_fail2ban_config_preview() {
+  local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}" f size lines found=0
+  local -a files=()
+  echo "========== Fail2ban 本地覆盖配置预览（只读） =========="
+  echo "仅展示 local 与 drop-in 文件；不代表合并后的最终生效配置。"
+  echo "注意：配置内容可能包含 IP、路径或自定义命令，请勿公开分享完整输出。"
+  if [[ ! -d "$root" || -L "$root" ]]; then
+    echo "配置目录不存在或为符号链接，拒绝读取：$root"
+    return 0
+  fi
+  for f in "$root/fail2ban.local" "$root/jail.local" "$root"/fail2ban.d/*.conf "$root"/jail.d/*.conf; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    files+=("$f")
+  done
+  if [[ "${#files[@]}" -eq 0 ]]; then
+    echo "未发现常见 local/drop-in 覆盖文件。"
+    return 0
+  fi
+  for f in "${files[@]}"; do
+    echo
+    printf '%s\n' "--- $f ---"
+    if [[ -L "$f" || ! -f "$f" ]]; then
+      echo "[跳过] 符号链接或非普通文件。"
+      continue
+    fi
+    size="$(wc -c < "$f" 2>/dev/null)" || {
+      echo "[跳过] 无法读取文件大小。"
+      continue
+    }
+    if [[ ! "$size" =~ ^[0-9]+$ ]] || (( size > 262144 )); then
+      echo "[跳过] 文件大小异常或超过 256 KiB 预览上限。"
+      continue
+    fi
+    lines="$(wc -l < "$f" 2>/dev/null)" || lines=0
+    sed -n '1,300p' "$f" || {
+      echo "[读取失败]"
+      continue
+    }
+    if (( lines > 300 )); then
+      echo "[提示] 文件超过 300 行，仅显示前 300 行。"
+    fi
+    found=1
+  done
+  [[ "$found" -eq 1 ]] || echo "没有可安全预览的普通配置文件。"
+  echo
+  echo "预览不会修改文件、重载服务或推断配置优先级。"
+}
+
 _anq_fail2ban_jail_settings() {
   local jail key output rc
   if ! command -v fail2ban-client >/dev/null 2>&1; then
