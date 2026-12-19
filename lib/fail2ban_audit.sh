@@ -110,7 +110,7 @@ _anq_f2b_ip_is_banned() {
 }
 
 _anq_fail2ban_change_ban() {
-  local action="$1" jail ip confirmation current_remote status
+  local action="$1" jail ip confirmation current_remote status check_rc
   [[ "$action" == "banip" || "$action" == "unbanip" ]] || return 2
   if ! command -v fail2ban-client >/dev/null 2>&1; then
     echo "未安装 fail2ban-client。"; return 1
@@ -130,8 +130,13 @@ _anq_fail2ban_change_ban() {
   if [[ "$action" == "banip" ]]; then
     if _anq_f2b_ip_is_banned "$jail" "$ip"; then
       echo "该 IP 已在此 jail 中封禁，无需重复操作。"; return 1
+    else
+      check_rc=$?
+      if [[ "$check_rc" -ne 1 ]]; then
+        echo "无法可靠读取 jail 当前封禁列表，拒绝操作。"; return 1
+      fi
     fi
-    current_remote="${SSH_CONNECTION:-}"
+    current_remote="${SSH_CONNECTION:-${SSH_CLIENT:-}}"
     current_remote="${current_remote%% *}"
     if [[ -n "$current_remote" && "$current_remote" == "$ip" ]]; then
       echo "拒绝封禁当前 SSH 会话来源 IP，以免锁定管理连接。"; return 1
