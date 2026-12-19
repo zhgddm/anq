@@ -90,7 +90,8 @@ fail2ban_menu() {
     echo "11. 恢复备份中的覆盖配置（需确认，失败自动回滚）"
     echo "12. 检查并恢复中断的配置事务"
     echo "13. 检查配置并受控重载 Fail2ban"
-    echo "说明：1-3、6-7、9-10 只读；4-5 执行封禁/解封；8 创建备份、11 恢复配置、12 中断事务恢复、13 Fail2ban 重载均需完整确认。"
+    echo "14. Fail2ban 运行状态与异常诊断（只读）"
+    echo "说明：1-3、6-7、9-10 只读；4-5 执行封禁/解封；8 创建备份、11 恢复配置、12 中断事务恢复、13 Fail2ban 重载需完整确认；14 只读。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
     case "$choice" in
@@ -107,6 +108,7 @@ fail2ban_menu() {
       11) _anq_fail2ban_backup_restore || true; pause ;;
       12) _anq_fail2ban_restore_recover || true; pause ;;
       13) _anq_fail2ban_reload || true; pause ;;
+      14) _anq_fail2ban_diagnostics; pause ;;
       0) return ;;
       *) echo "无效选项"; sleep 1 ;;
     esac
