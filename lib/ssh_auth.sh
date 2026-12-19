@@ -450,7 +450,7 @@ _anq_prod_validate() {
 
   # Fail closed when AuthenticationMethods would prevent a usable key-only
   # root path or would force an additional factor for password tunnel users.
-  [[ "$rp" == prohibit-password && "$rpub" == yes &&
+  [[ ( "$rp" == prohibit-password || "$rp" == without-password ) && "$rpub" == yes &&
      ( "$rmethods" == any || "$rmethods" == publickey ) &&
      "$tp" == yes && ( "$tmethods" == any || "$tmethods" == password ) ]] || {
     echo "[验证失败] root策略=$rp，root公钥=$rpub，root认证方法=$rmethods；隧道密码=$tp，隧道认证方法=$tmethods" >&2
