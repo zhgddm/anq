@@ -89,26 +89,32 @@ committing=0
 rollback_install() {
   local rc=$? i target tmp
   trap - EXIT
+  local rollback_failed=0
   if [[ "$committing" == 1 ]]; then
     echo "安装未完成，正在恢复原有文件..." >&2
     for ((i=${#managed_targets[@]}-1; i>=0; i--)); do
       target="${managed_targets[$i]}"
       if [[ "${existed[$i]}" == 1 ]]; then
         tmp="$(mktemp "$(dirname -- "$target")/.anq-restore.XXXXXX")" || {
-          echo "无法创建回滚临时文件：$target" >&2; continue;
+          echo "无法创建回滚临时文件：$target" >&2; rollback_failed=1; continue;
         }
         if cp -a -- "$txn/previous/$i" "$tmp" && mv -fT -- "$tmp" "$target"; then
           :
         else
           rm -f -- "$tmp"
           echo "回滚失败，原文件快照保留在：$txn/previous/$i" >&2
+          rollback_failed=1
         fi
       else
-        rm -f -- "$target" || echo "无法删除本次新建文件：$target" >&2
+        rm -f -- "$target" || { echo "无法删除本次新建文件：$target" >&2; rollback_failed=1; }
       fi
     done
   fi
-  rm -rf -- "$txn"
+  if [[ "$rollback_failed" == 1 ]]; then
+    echo "回滚未能完整验证；请保留并人工检查事务快照：$txn" >&2
+  else
+    rm -rf -- "$txn"
+  fi
   exit "$rc"
 }
 trap rollback_install EXIT
