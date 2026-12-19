@@ -4,17 +4,21 @@ ROOT_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 LIB="$ROOT_DIR/lib/ssh_auth.sh"
 TXN_LIB="$ROOT_DIR/lib/ssh_transaction.sh"
 FW_LIB="$ROOT_DIR/lib/firewall_audit.sh"
+F2B_LIB="$ROOT_DIR/lib/fail2ban_audit.sh"
 
 bash -n "$ROOT_DIR/menu.sh"
 bash -n "$LIB"
 bash -n "$TXN_LIB"
 bash -n "$FW_LIB"
+bash -n "$F2B_LIB"
+bash -n "$ROOT_DIR/tests/test_fail2ban_audit.sh"
 bash -n "$ROOT_DIR/tests/test_firewall_audit.sh"
 bash -n "$ROOT_DIR/tests/test_ssh_transaction.sh"
 bash -n "$ROOT_DIR/tests/test_ssh_lock.sh"
 
 source "$LIB"
 source "$FW_LIB"
+source "$F2B_LIB"
 for fn in ssh_auth_audit ssh_auth_preview ssh_auth_status_detail \
           ssh_import_root_key ssh_apply_root_key_policy \
           _anq_firewall_status _anq_firewall_components _anq_iptables_has_filtering; do
@@ -22,6 +26,9 @@ for fn in ssh_auth_audit ssh_auth_preview ssh_auth_status_detail \
     echo "FAIL: missing function $fn" >&2
     exit 1
   }
+done
+for fn in _anq_fail2ban_overview _anq_fail2ban_jails _anq_fail2ban_config_audit; do
+  declare -F "$fn" >/dev/null || { echo "FAIL: missing function $fn" >&2; exit 1; }
 done
 
 # Static safety invariants: this test never changes host configuration.
@@ -224,6 +231,7 @@ bash -n "$ROOT_DIR/tests/test_ssh_production_callbacks.sh"
 bash "$ROOT_DIR/tests/test_ssh_production_callbacks.sh"
 bash "$ROOT_DIR/tests/test_ssh_faults.sh"
 bash "$ROOT_DIR/tests/test_firewall_audit.sh"
+bash "$ROOT_DIR/tests/test_fail2ban_audit.sh"
 bash "$ROOT_DIR/tests/test_ssh_transaction.sh"
 bash "$ROOT_DIR/tests/test_ssh_lock.sh"
 echo "NOTE: isolated systemd and loopback SSH integration tests still require a disposable Debian/Ubuntu VM."
