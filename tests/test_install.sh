@@ -32,4 +32,11 @@ if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/linked-bin" bash "$src/ins
 fi
 [[ ! -e "$work/unsafe-target/payload" ]] || { echo "FAIL: symlink launcher target was modified" >&2; exit 1; }
 
+rm -rf "$work/opt/anq/lib"
+ln -s "$work/unsafe-target" "$work/opt/anq/lib"
+if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted symlink module directory" >&2; exit 1
+fi
+[[ ! -e "$work/unsafe-target/test.sh" ]] || { echo "FAIL: symlink module directory target was modified" >&2; exit 1; }
+
 echo "PASS: installer deploys and updates in isolated paths, and rejects symlink destinations/launchers"
