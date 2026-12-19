@@ -70,7 +70,7 @@ _anq_rollback_guarded() (
   state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
   case "$state" in
     confirmed|rolled_back) return 0 ;;
-    pending|rollback_failed) ;;
+    pending|rollback_failed|rolling_back) ;;
     rolling_back) return 1 ;;
     *) echo "[回滚] 未知事务状态：$state；拒绝操作。" >&2; return 1 ;;
   esac
