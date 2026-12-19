@@ -79,10 +79,60 @@ echo "将保留 ANQ logs/、backups/、未知文件及其目录；不会删除�
 read -r -p "输入 UNINSTALL ANQ 确认：" answer
 [[ "$answer" == "UNINSTALL ANQ" ]] || { echo "已取消，未删除任何内容。"; exit 1; }
 
+if [[ -f "$MANIFEST" && ! -L "$MANIFEST" ]]; then owned_files+=("$MANIFEST"); fi
+declare -a existing_files=()
 for file in "${owned_files[@]}"; do
-  [[ -e "$file" ]] && rm -f -- "$file"
+  [[ -f "$file" ]] && existing_files+=("$file")
 done
-[[ -f "$MANIFEST" && ! -L "$MANIFEST" ]] && rm -f -- "$MANIFEST"
+if [[ "${#existing_files[@]}" -eq 0 ]]; then
+  echo "没有发现可卸载的 ANQ 程序文件。"
+  exit 0
+fi
+
+# Snapshot every existing owned file before deleting the first one.
+txn="$(mktemp -d "${TMPDIR:-/tmp}/anq-uninstall.XXXXXX")"
+chmod 0700 "$txn"
+for i in "${!existing_files[@]}"; do
+  if ! cp -a -- "${existing_files[$i]}" "$txn/$i"; then
+    echo "卸载前备份失败，未删除任何程序文件。" >&2
+    rm -rf -- "$txn"
+    exit 1
+  fi
+done
+
+committing=1
+rollback_uninstall() {
+  local rc=$? i file tmp rollback_failed=0
+  trap - EXIT
+  if [[ "$committing" == 1 ]]; then
+    echo "卸载未完成，正在恢复已删除的程序文件..." >&2
+    for ((i=${#existing_files[@]}-1; i>=0; i--)); do
+      file="${existing_files[$i]}"
+      [[ -e "$file" ]] && continue
+      tmp="$(mktemp "$(dirname -- "$file")/.anq-uninstall-restore.XXXXXX")" || { rollback_failed=1; continue; }
+      if cp -a -- "$txn/$i" "$tmp" && mv -fT -- "$tmp" "$file"; then
+        :
+      else
+        rm -f -- "$tmp"
+        echo "恢复失败，快照保留：$txn/$i" >&2
+        rollback_failed=1
+      fi
+    done
+  fi
+  if [[ "$rollback_failed" == 1 ]]; then
+    echo "卸载回滚未能完整完成，请人工检查快照：$txn" >&2
+  else
+    rm -rf -- "$txn"
+  fi
+  exit "$rc"
+}
+trap rollback_uninstall EXIT
+for file in "${existing_files[@]}"; do
+  rm -f -- "$file"
+done
+committing=0
+trap - EXIT
+rm -rf -- "$txn"
 
 # Remove only empty application directories; preserve user data and unknown files.
 [[ -d "$INSTALL_DIR/lib" && ! -L "$INSTALL_DIR/lib" ]] && rmdir -- "$INSTALL_DIR/lib" 2>/dev/null || true
