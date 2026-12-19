@@ -157,4 +157,19 @@ _anq_fail2ban_change_ban() {
   _anq_f2b_run 8 fail2ban-client status "$jail" || {
     echo "状态复查失败；请手动检查 Fail2ban。"; return 1
   }
+  if [[ "$action" == "banip" ]]; then
+    _anq_f2b_ip_is_banned "$jail" "$ip" || {
+      echo "复查未确认该 IP 已封禁；请人工检查 Fail2ban 状态。"; return 1
+    }
+  else
+    if _anq_f2b_ip_is_banned "$jail" "$ip"; then
+      echo "复查发现该 IP 仍处于封禁状态；请人工检查 Fail2ban。"; return 1
+    else
+      local verify_rc=$?
+      [[ "$verify_rc" -eq 1 ]] || {
+        echo "无法确认解封结果；请人工检查 Fail2ban。"; return 1
+      }
+    fi
+  fi
+  echo "状态复查确认操作结果。"
 }
