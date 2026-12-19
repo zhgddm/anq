@@ -96,9 +96,31 @@ echo "PASS: read-only Fail2ban service, jail, ban statistics and config-test ins
 echo "PASS: guarded manual ban/unban require exact confirmation, validate jail/IP, protect current SSH peer and verify results"
 
 before="$(wc -l < "$F2B_CALL_LOG")"
-if F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_change_ban banip <<< sshd\\n203.0.113.10\\nBAN sshd 203.0.113.10'; then
+if F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_change_ban banip <<< 
   echo "FAIL: unreadable jail status unexpectedly allowed a ban" >&2; exit 1
 fi
 after="$(wc -l < "$F2B_CALL_LOG")"
 [[ "$before" -eq "$after" ]] || { echo "FAIL: ban command ran despite unreadable jail status" >&2; exit 1; }
 echo "PASS: unreadable jail state fails closed without issuing a ban"
+sshd\\n203.0.113.10\\nBAN sshd 203.0.113.10'; then
+  echo "FAIL: unreadable jail status unexpectedly allowed a ban" >&2; exit 1
+fi
+after="$(wc -l < "$F2B_CALL_LOG")"
+[[ "$before" -eq "$after" ]] || { echo "FAIL: ban command ran despite unreadable jail status" >&2; exit 1; }
+echo "PASS: unreadable jail state fails closed without issuing a ban"
+
+# The parser must distinguish an empty list from an unreadable/malformed status.
+printf '%s\\n' '2001:db8::10' > "$F2B_BANNED_FILE"
+_anq_f2b_ip_is_banned sshd '2001:db8::10' || { echo "FAIL: IPv6 banned IP was not detected" >&2; exit 1; }
+: > "$F2B_BANNED_FILE"
+if _anq_f2b_ip_is_banned sshd '2001:db8::10'; then
+  echo "FAIL: empty banned list reported an IP as banned" >&2; exit 1
+else
+  [[ "$?" -eq 1 ]] || { echo "FAIL: empty banned list was not treated as readable" >&2; exit 1; }
+fi
+if F2B_NO_BANNED_LABEL=1 _anq_f2b_ip_is_banned sshd '2001:db8::10'; then
+  echo "FAIL: missing Banned IP list label was accepted" >&2; exit 1
+else
+  [[ "$?" -eq 2 ]] || { echo "FAIL: missing Banned IP list label did not fail closed" >&2; exit 1; }
+fi
+echo "PASS: banned IP parser handles IPv4/IPv6, empty lists and malformed status safely"
