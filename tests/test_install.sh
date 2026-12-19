@@ -163,4 +163,40 @@ if find "$snapshot_install" -maxdepth 1 -name '.anq-install.*' -print -quit | gr
   echo "FAIL: snapshot failure left a transaction directory" >&2; exit 1
 fi
 
+
+# The manifest owns only listed files; obsolete listed modules are removed on upgrade.
+manifest_install="$work/manifest/opt/anq"
+manifest_bin="$work/manifest/bin"
+manifest_src="$work/manifest/source"
+mkdir -p "$manifest_src/lib" "$manifest_install/lib" "$manifest_bin"
+cp "$src/install.sh" "$manifest_src/install.sh"
+printf '# menu\n' > "$manifest_src/menu.sh"
+printf '# current module\n' > "$manifest_src/lib/current.sh"
+printf '# obsolete module\n' > "$manifest_install/lib/obsolete.sh"
+printf '# user-owned unknown file\n' > "$manifest_install/lib/keep-me.txt"
+printf 'menu.sh\\nlib/obsolete.sh\\n' > "$manifest_install/.anq-manifest"
+ANQ_INSTALL_DIR="$manifest_install" ANQ_BIN_DIR="$manifest_bin" bash "$manifest_src/install.sh" >/dev/null
+[[ -f "$manifest_install/lib/current.sh" && ! -e "$manifest_install/lib/obsolete.sh" ]] || {
+  echo "FAIL: upgrade did not reconcile manifest-owned obsolete module" >&2; exit 1;
+}
+[[ -f "$manifest_install/lib/keep-me.txt" ]] || {
+  echo "FAIL: upgrade removed an unowned file" >&2; exit 1;
+}
+grep -Fxq 'lib/current.sh' "$manifest_install/.anq-manifest" || {
+  echo "FAIL: manifest omitted current module" >&2; exit 1;
+}
+if grep -Fxq 'lib/obsolete.sh' "$manifest_install/.anq-manifest"; then
+  echo "FAIL: manifest retained obsolete module" >&2; exit 1
+fi
+
+# A malformed manifest must fail closed without deleting or replacing existing files.
+printf '../outside.sh\\n' > "$manifest_install/.anq-manifest"
+printf 'keep current\\n' > "$manifest_install/lib/current.sh"
+if ANQ_INSTALL_DIR="$manifest_install" ANQ_BIN_DIR="$manifest_bin" bash "$manifest_src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted path traversal in manifest" >&2; exit 1
+fi
+[[ "$(cat "$manifest_install/lib/current.sh")" == "keep current" ]] || {
+  echo "FAIL: invalid manifest changed existing files" >&2; exit 1;
+}
+
 echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
