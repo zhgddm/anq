@@ -58,11 +58,11 @@ expect_failure reload
 
 reset_case "validate rollback"
 expect_failure validate
-[[ "$(cat "$log") == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback' ]] || { echo "FAIL: rollback failure must retain timer" >&2; exit 1; }
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nrollback' ]] || { echo "FAIL: rollback failure must retain timer" >&2; exit 1; }
 
 reset_case confirm
 expect_failure confirm
-[[ "$(cat "$log") == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nconfirm' ]] || { echo "FAIL: failed confirmation must retain timer" >&2; exit 1; }
+[[ "$(cat "$log")" == $'backup\nschedule\nprepare\ninstall\nvalidate\nreload\nconfirm' ]] || { echo "FAIL: failed confirmation must retain timer" >&2; exit 1; }
 
 reset_case ""
 _anq_policy_transaction cb_backup cb_schedule cb_prepare cb_install cb_validate cb_reload cb_rollback cb_cancel cb_confirm
