@@ -117,4 +117,35 @@ fi
 [[ "$(cat "$txn_dir/menu.sh")" == "menu before" && "$(cat "$txn_dir/lib/plugin.sh")" == "module before" && "$(cat "$txn_bin/anq")" == "launcher before" && -f "$txn_dir/.anq-manifest" ]] || {
   echo "FAIL: uninstall rollback did not restore all owned files" >&2; exit 1;
 }
+# If uninstall rollback also fails, preserve the private transaction snapshot.
+bad_txn_dir="$work/rollback-failed-install"
+bad_txn_bin="$work/rollback-failed-bin"
+bad_txn_mock="$work/rollback-failed-mock"
+bad_tmp="$work/rollback-failed-tmp"
+mkdir -p "$bad_txn_dir/lib" "$bad_txn_bin" "$bad_txn_mock" "$bad_tmp"
+printf "old menu\n" > "$bad_txn_dir/menu.sh"
+printf "old module\n" > "$bad_txn_dir/lib/plugin.sh"
+printf "old launcher\n" > "$bad_txn_bin/anq"
+printf "menu.sh\nlib/plugin.sh\n" > "$bad_txn_dir/.anq-manifest"
+cat > "$bad_txn_mock/rm" <<'MOCK'
+#!/usr/bin/env bash
+count=0
+[[ -f "$ANQ_RM_COUNT_FILE" ]] && read -r count < "$ANQ_RM_COUNT_FILE"
+count=$((count + 1))
+printf "%s\n" "$count" > "$ANQ_RM_COUNT_FILE"
+[[ "$count" != 2 ]] || exit 78
+exec /bin/rm "$@"
+MOCK
+cat > "$bad_txn_mock/mv" <<'MOCK'
+#!/usr/bin/env bash
+exit 79
+MOCK
+chmod +x "$bad_txn_mock/rm" "$bad_txn_mock/mv"
+if printf "UNINSTALL ANQ\n" | TMPDIR="$bad_tmp" PATH="$bad_txn_mock:$PATH" ANQ_RM_COUNT_FILE="$work/rm-fail-count" ANQ_INSTALL_DIR="$bad_txn_dir" ANQ_BIN_DIR="$bad_txn_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null 2>&1; then
+  echo "FAIL: uninstaller ignored injected rollback failure" >&2; exit 1
+fi
+preserved_txn="$(find "$bad_tmp" -mindepth 1 -maxdepth 1 -type d -name "anq-uninstall.*" -print -quit)"
+[[ -n "$preserved_txn" && -f "$preserved_txn/0" && "$(cat "$preserved_txn/0")" == "old menu" ]] || {
+  echo "FAIL: uninstall rollback failure did not preserve the original snapshot" >&2; exit 1;
+}
 echo "PASS: uninstaller requires exact confirmation, removes only owned files, preserves data, and rejects symlinks"
