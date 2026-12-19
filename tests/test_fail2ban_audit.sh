@@ -96,13 +96,7 @@ echo "PASS: read-only Fail2ban service, jail, ban statistics and config-test ins
 echo "PASS: guarded manual ban/unban require exact confirmation, validate jail/IP, protect current SSH peer and verify results"
 
 before="$(wc -l < "$F2B_CALL_LOG")"
-if F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_change_ban banip <<< 
-  echo "FAIL: unreadable jail status unexpectedly allowed a ban" >&2; exit 1
-fi
-after="$(wc -l < "$F2B_CALL_LOG")"
-[[ "$before" -eq "$after" ]] || { echo "FAIL: ban command ran despite unreadable jail status" >&2; exit 1; }
-echo "PASS: unreadable jail state fails closed without issuing a ban"
-sshd\\n203.0.113.10\\nBAN sshd 203.0.113.10'; then
+if F2B_FAIL_JAIL_STATUS=1 _anq_fail2ban_change_ban banip <<< $'sshd\\n203.0.113.10\\nBAN sshd 203.0.113.10'; then
   echo "FAIL: unreadable jail status unexpectedly allowed a ban" >&2; exit 1
 fi
 after="$(wc -l < "$F2B_CALL_LOG")"
