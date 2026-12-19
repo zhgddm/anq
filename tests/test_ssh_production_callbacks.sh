@@ -50,6 +50,15 @@ case " $* " in
   *) exit 90 ;;
 esac
 SH
+cat > "$work/bin/chmod" <<'SH'
+#!/usr/bin/env bash
+last=""
+for arg in "$@"; do last="$arg"; done
+if [[ "${ANQ_TEST_FAIL_CHMOD:-}" == archive && "$last" == "${ANQ_ARCHIVE:-}" ]]; then
+  exit 94
+fi
+exec "$ANQ_REAL_CHMOD" "$@"
+SH
 cat > "$work/bin/chown" <<'SH'
 #!/usr/bin/env bash
 printf 'chown %s\\n' "$*" >> "$ANQ_TEST_LOG"
@@ -111,6 +120,7 @@ done
 exec "$ANQ_REAL_INSTALL" "${args[@]}"
 SH
 export ANQ_REAL_INSTALL="$(command -v install)"
+export ANQ_REAL_CHMOD="$(command -v chmod)"
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$real_path"
 export ANQ_TEST_LOG
@@ -138,6 +148,7 @@ reset_fixture() {
   ANQ_TEST_FAIL_CANDIDATE=""
   ANQ_TEST_FAIL_RESTORE=""
   ANQ_TEST_FAIL_BACKUP=""
+  ANQ_TEST_FAIL_CHMOD=""
   ANQ_TEST_ROOT_AUTHMETHODS="any"
   ANQ_TEST_TUNNEL_AUTHMETHODS="any"
 }
@@ -220,6 +231,15 @@ if run_transaction; then fail "injected backup failure unexpectedly succeeded"; 
 if grep -q '^systemd-run ' "$ANQ_TEST_LOG"; then fail "timer was scheduled after backup failure"; fi
 [[ ! -e "$ANQ_ARCHIVE" ]] || fail "partial archive survived injected backup failure"
 pass "backup failure cleans partial transaction directory and never schedules timer"
+
+# Archive permission failure: clean up only the transaction directory created by this attempt.
+reset_fixture
+ANQ_TEST_FAIL_CHMOD=archive
+if run_transaction; then fail "injected archive chmod failure unexpectedly succeeded"; fi
+[[ ! -e "$ANQ_TXN_DIR" ]] || fail "transaction directory survived archive chmod failure"
+[[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "archive chmod failure changed live config"
+if grep -q '^systemd-run ' "$ANQ_TEST_LOG"; then fail "timer was scheduled after archive chmod failure"; fi
+pass "archive permission failure removes the incomplete transaction and does not schedule a timer"
 
 # Scheduling failure: no candidate preparation or config change occurs.
 reset_fixture
