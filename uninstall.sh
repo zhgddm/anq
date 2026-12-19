@@ -63,6 +63,7 @@ else
   )
 fi
 owned_files+=("$LAUNCHER")
+if [[ -f "$MANIFEST" && ! -L "$MANIFEST" ]]; then owned_files+=("$MANIFEST"); fi
 for file in "${owned_files[@]}"; do
   if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
     echo "发现符号链接或非普通文件，拒绝卸载，未删除任何内容：$file" >&2
@@ -79,7 +80,6 @@ echo "将保留 ANQ logs/、backups/、未知文件及其目录；不会删除�
 read -r -p "输入 UNINSTALL ANQ 确认：" answer
 [[ "$answer" == "UNINSTALL ANQ" ]] || { echo "已取消，未删除任何内容。"; exit 1; }
 
-if [[ -f "$MANIFEST" && ! -L "$MANIFEST" ]]; then owned_files+=("$MANIFEST"); fi
 declare -a existing_files=()
 for file in "${owned_files[@]}"; do
   [[ -f "$file" ]] && existing_files+=("$file")
