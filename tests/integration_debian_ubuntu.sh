@@ -130,7 +130,7 @@ grep -qx 'passwordauthentication yes' <<<"$user_effective" || fail "ordinary acc
 pass "isolated sshd policy: root password methods prohibited; ordinary password auth retained"
 
 mkdir -p /run/sshd
-sshd -D -e -f "$work/sshd_config" >"$work/sshd.log" 2>&1 &
+"$sshd_bin" -D -e -f "$work/sshd_config" >"$work/sshd.log" 2>&1 &
 sshd_pid=$!
 ready=0
 for _ in $(seq 1 10); do
