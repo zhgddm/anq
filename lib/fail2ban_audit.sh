@@ -10,6 +10,65 @@ _anq_f2b_run() {
   fi
 }
 
+
+_anq_fail2ban_diagnostics() {
+  local status jail detail logs active=unknown ping=failed count=0 bad=0 matches
+  local -a jails=()
+  echo "========== Fail2ban 运行诊断（只读） =========="
+  if ! command -v fail2ban-client >/dev/null 2>&1; then
+    echo "异常：未找到 fail2ban-client。"
+    return 0
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-active --quiet fail2ban; then active=active; else active=inactive; fi
+    echo "systemd 服务状态：$active"
+    [[ "$active" == active ]] || { echo "诊断提示：Fail2ban 服务未处于 active。"; bad=1; }
+  else
+    echo "systemd 状态：无法检查（systemctl 不存在）"
+  fi
+  if _anq_f2b_run 8 fail2ban-client ping >/dev/null 2>&1; then ping=ok; fi
+  echo "Fail2ban 客户端连接：$ping"
+  [[ "$ping" == ok ]] || { echo "诊断提示：客户端无法连接守护进程。"; bad=1; }
+  if ! status="$(_anq_f2b_run 8 fail2ban-client status 2>&1)"; then
+    printf '%s\n' "$status"
+    echo "诊断结论：无法读取全局状态；停止 jail 级诊断。"
+    return 0
+  fi
+  mapfile -t jails < <(awk -F: '/Jail list:/ {sub(/^[[:space:]]*/, "", $2); n=split($2,a,","); for(i=1;i<=n;i++){gsub(/^[[:space:]]+|[[:space:]]+$/, "", a[i]); if(a[i]!="") print a[i]}}' <<<"$status")
+  count="${#jails[@]}"
+  echo "当前加载 jail 数量：$count"
+  (("$count" > 0)) || { echo "诊断提示：当前没有加载任何 jail。"; bad=1; }
+  for jail in "${jails[@]}"; do
+    echo "--- $jail ---"
+    if ! detail="$(_anq_f2b_run 8 fail2ban-client status "$jail" 2>&1)"; then
+      echo "异常：无法读取该 jail 状态。"
+      bad=1
+      continue
+    fi
+    printf '%s\n' "$detail" | awk '/Currently failed:|Total failed:|Currently banned:/ {print}'
+    grep -q 'Currently banned:' <<<"$detail" || echo "提示：未返回 Currently banned 字段。"
+    grep -q 'Banned IP list:' <<<"$detail" || echo "提示：未返回 Banned IP list 字段，不能据此判断封禁列表为空。"
+  done
+  if command -v journalctl >/dev/null 2>&1; then
+    echo "最近 Fail2ban 日志中的 warning/error/failed（最多 20 行）："
+    logs="$(_anq_f2b_run 8 journalctl -u fail2ban -n 80 --no-pager 2>&1)" || logs=""
+    if [[ -n "$logs" ]]; then
+      matches="$(grep -Ei 'warning|error|failed|traceback|exception' <<<"$logs" | tail -n 20 || true)"
+      [[ -n "$matches" ]] && printf '%s\n' "$matches" || echo "未发现匹配关键字的近期日志。"
+    else
+      echo "日志读取失败或没有日志输出。"
+    fi
+  else
+    echo "journalctl 不存在，跳过日志诊断。"
+  fi
+  if ((bad)); then
+    echo "诊断结果：发现需要人工核查的异常/不完整状态。"
+  else
+    echo "诊断结果：基础服务与 jail 状态未发现明显异常；这不等于防护规则一定有效。"
+  fi
+  echo "本功能只读，不封禁/解封 IP、不修改配置、不 reload/restart 服务。"
+}
+
 _anq_fail2ban_overview() {
   echo "========== Fail2ban 状态 =========="
   if ! command -v fail2ban-client >/dev/null 2>&1; then
