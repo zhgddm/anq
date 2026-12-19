@@ -120,3 +120,153 @@ ssh_auth_status_detail() {
   printf 'root authorized_keys 公钥条目：%s\n' "$keys"
   echo "提示：公钥条目数量不等于已验证可登录；需实际建立第二个 SSH 会话验证。"
 }
+
+
+_anq_require_root() {
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "[错误] 此操作需要 root 权限。"
+    return 1
+  fi
+}
+
+ssh_import_root_key() {
+  local key tmp fingerprint auth backup
+  _anq_require_root || return 1
+  command -v ssh-keygen >/dev/null 2>&1 || { echo "[错误] 缺少 ssh-keygen。"; return 1; }
+  echo "请粘贴手机生成的完整 SSH 公钥（单行，通常以 ssh-ed25519 或 ssh-rsa 开头）。"
+  read -r -p "公钥: " key
+  [[ -n "$key" ]] || { echo "未输入公钥。"; return 1; }
+  tmp="$(mktemp)"
+  printf '%s\n' "$key" > "$tmp"
+  if ! fingerprint="$(ssh-keygen -lf "$tmp" 2>/dev/null)"; then
+    rm -f "$tmp"
+    echo "[错误] 公钥格式无效，未修改任何文件。"
+    return 1
+  fi
+  auth="/root/.ssh/authorized_keys"
+  install -d -o root -g root -m 0700 /root/.ssh
+  if [[ -e "$auth" ]]; then
+    backup="/opt/anq/backups/root-authorized_keys.$(date +%Y%m%d-%H%M%S)"
+    install -D -o root -g root -m 0600 "$auth" "$backup"
+  fi
+  if [[ -f "$auth" ]] && ssh-keygen -lf "$auth" 2>/dev/null | awk -v fp="$(awk '{print $2}' <<<"$fingerprint")" '$2==fp {found=1} END{exit !found}'; then
+    rm -f "$tmp"
+    echo "[提示] 该公钥指纹已存在，没有重复添加。"
+    return 0
+  fi
+  touch "$auth"
+  cat "$tmp" >> "$auth"
+  rm -f "$tmp"
+  chown root:root "$auth"
+  chmod 0600 "$auth"
+  echo "[完成] 公钥已加入 root authorized_keys。"
+  echo "指纹：$fingerprint"
+  echo "[重要] 现在请另开一个 SSH 会话，用该密钥实际登录 root；不要关闭当前会话。"
+}
+
+_anq_get_sshd_value() {
+  local sshd_bin="$1" user="$2" key="$3"
+  "$sshd_bin" -T -C "user=$user,host=localhost,addr=127.0.0.1" 2>/dev/null |
+    awk -v k="$key" '$1==k {print $2; exit}'
+}
+
+ssh_apply_root_key_policy() {
+  local sshd_bin cfg tunnel_user root_pub root_policy tunnel_pass
+  local backup_dir archive rollback_script unit tmp mode
+  _anq_require_root || return 1
+  sshd_bin="$(_anq_sshd_bin)" || { echo "[错误] 未找到 sshd。"; return 1; }
+  command -v systemd-run >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || {
+    echo "[错误] 当前版本要求 systemd，以便设置自动回滚；未修改配置。"; return 1;
+  }
+  cfg="/etc/ssh/sshd_config"
+  [[ -f "$cfg" ]] || { echo "[错误] 未找到 $cfg"; return 1; }
+  echo "请输入仍需使用密码登录的 TDZ/隧道账号用户名。"
+  read -r -p "隧道账号用户名: " tunnel_user
+  [[ "$tunnel_user" =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || { echo "[错误] 用户名格式无效。"; return 1; }
+  id "$tunnel_user" >/dev/null 2>&1 || { echo "[错误] 系统中不存在用户 $tunnel_user。"; return 1; }
+
+  root_pub="$(_anq_get_sshd_value "$sshd_bin" root pubkeyauthentication)"
+  tunnel_pass="$(_anq_get_sshd_value "$sshd_bin" "$tunnel_user" passwordauthentication)"
+  [[ "$root_pub" == yes ]] || { echo "[阻止] root 的公钥认证当前不是 yes。"; return 1; }
+  [[ "$tunnel_pass" == yes ]] || { echo "[阻止] 隧道账号 $tunnel_user 的密码认证当前不是 yes；为保护节点账号，不应用策略。"; return 1; }
+  [[ "$(_anq_count_root_keys)" -gt 0 ]] || { echo "[阻止] root 尚无可识别的公钥条目。"; return 1; }
+
+  echo
+  echo "即将把 root SSH 登录限制为密钥认证。"
+  echo "普通用户全局 PasswordAuthentication 不会被关闭。"
+  echo "隧道账号 $tunnel_user 当前 PasswordAuthentication：$tunnel_pass"
+  echo "应用后将启动 180 秒自动回滚计时器。"
+  read -r -p "确认继续请输入 APPLY: " answer
+  [[ "$answer" == APPLY ]] || { echo "已取消。"; return 0; }
+
+  backup_dir="/opt/anq/backups/ssh-policy-$(date +%Y%m%d-%H%M%S)"
+  install -d -m 0700 "$backup_dir"
+  archive="$backup_dir/etc-ssh.tar.gz"
+  rollback_script="$backup_dir/rollback.sh"
+  tar -czf "$archive" -C / etc/ssh || { echo "[错误] SSH 配置备份失败。"; return 1; }
+
+  cat > "$rollback_script" <<EOF
+#!/usr/bin/env bash
+set -Eeuo pipefail
+tar -xzf "$archive" -C /
+if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+  systemctl reload ssh || systemctl restart ssh
+else
+  systemctl reload sshd || systemctl restart sshd
+fi
+EOF
+  chmod 0700 "$rollback_script"
+  unit="anq-ssh-rollback-$(date +%s)"
+  if ! systemd-run --quiet --unit="$unit" --on-active=180s /bin/bash "$rollback_script"; then
+    echo "[错误] 无法建立自动回滚计时器，未修改 SSH 配置。"
+    return 1
+  fi
+
+  mode="$(stat -c '%a' "$cfg")"
+  tmp="$(mktemp)"
+  awk '
+    $0=="# ANQ MANAGED ROOT KEY POLICY BEGIN" {skip=1; next}
+    $0=="# ANQ MANAGED ROOT KEY POLICY END" {skip=0; next}
+    !skip {print}
+  ' "$cfg" > "$tmp"
+  {
+    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY BEGIN'
+    printf '%s\n' 'PermitRootLogin prohibit-password'
+    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY END'
+    cat "$tmp"
+  } > "$cfg"
+  rm -f "$tmp"
+  chmod "$mode" "$cfg"
+
+  if ! "$sshd_bin" -t; then
+    echo "[错误] sshd -t 失败，立即执行回滚。"
+    "$rollback_script" || true
+    systemctl stop "$unit.timer" 2>/dev/null || true
+    return 1
+  fi
+  root_policy="$(_anq_get_sshd_value "$sshd_bin" root permitrootlogin)"
+  tunnel_pass="$(_anq_get_sshd_value "$sshd_bin" "$tunnel_user" passwordauthentication)"
+  if [[ "$root_policy" != prohibit-password || "$tunnel_pass" != yes ]]; then
+    echo "[错误] 有效配置验证不符合预期（root=$root_policy，隧道密码=$tunnel_pass），执行回滚。"
+    "$rollback_script" || true
+    systemctl stop "$unit.timer" 2>/dev/null || true
+    return 1
+  fi
+
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh
+  else
+    systemctl reload sshd
+  fi
+  echo
+  echo "[已应用] root 仅允许密钥认证；隧道账号密码认证仍为 yes。"
+  echo "自动回滚将在 180 秒后执行，除非你确认测试成功。"
+  echo "请另开 SSH 会话分别测试：root 密钥登录、root 密码拒绝、隧道账号密码登录。"
+  read -r -p "三项均测试成功后输入 CONFIRM 保留修改；否则直接回车等待自动回滚: " answer
+  if [[ "$answer" == CONFIRM ]]; then
+    systemctl stop "$unit.timer"
+    echo "[完成] 已取消自动回滚，SSH 策略保留。备份：$backup_dir"
+  else
+    echo "[待回滚] 保留自动回滚计时器，请勿手动关闭当前 SSH 会话。"
+  fi
+}
