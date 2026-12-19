@@ -84,7 +84,9 @@ fail2ban_menu() {
     echo "5. 手动解封 IP（双重确认）"
     echo "6. 查看 jail 封禁时长/阈值/忽略 IP（只读）"
     echo "7. 预览本地覆盖配置内容（只读）"
-    echo "说明：1-3、6-7 只读；4-5 需输入完整确认语句才执行封禁/解封。"
+    echo "8. 创建配置备份（需完整确认）"
+    echo "9. 查看已有配置备份（只读）"
+    echo "说明：1-3、6-7、9 只读；4-5 执行封禁/解封；8 创建备份需完整确认。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
     case "$choice" in
@@ -95,6 +97,8 @@ fail2ban_menu() {
       5) _anq_fail2ban_change_ban unbanip || true; pause ;;
       6) _anq_fail2ban_jail_settings || true; pause ;;
       7) _anq_fail2ban_config_preview || true; pause ;;
+      8) _anq_fail2ban_backup_create || true; pause ;;
+      9) _anq_fail2ban_backup_list || true; pause ;;
       0) return ;;
       *) echo "无效选项"; sleep 1 ;;
     esac
