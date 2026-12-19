@@ -175,7 +175,8 @@ grep -Fq '备份创建成功：' <<<"$out" || { echo "FAIL: confirmed backup was
 archive=( "$backup_dir"/fail2ban-*.tar.gz )
 [[ "${#archive[@]}" -eq 1 && -f "${archive[0]}" && ! -L "${archive[0]}" ]] || { echo "FAIL: expected one regular backup archive" >&2; exit 1; }
 [[ "$(stat -c '%a' "${archive[0]}")" == "600" ]] || { echo "FAIL: backup archive permissions are not 600" >&2; exit 1; }
-tar -tzf "${archive[0]}" | grep -Fq 'fail2ban-config/jail.local' || { echo "FAIL: backup archive missing config content" >&2; exit 1; }
+archive_listing="$(tar -tzf "${archive[0]}")"
+grep -Fq 'fail2ban-config/jail.local' <<<"$archive_listing" || { echo "FAIL: backup archive missing config content" >&2; exit 1; }
 out="$(ANQ_F2B_BACKUP_DIR="$backup_dir" _anq_fail2ban_backup_list)"
 grep -Fq 'fail2ban-' <<<"$out" || { echo "FAIL: backup listing omitted archive" >&2; exit 1; }
 grep -Fq '归档完整性：通过' <<<"$out" || { echo "FAIL: valid archive integrity was not reported" >&2; exit 1; }
