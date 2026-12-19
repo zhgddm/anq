@@ -40,9 +40,13 @@ if [[ -L "$LAUNCHER" || ( -e "$LAUNCHER" && ! -f "$LAUNCHER" ) ]]; then
   exit 1
 fi
 
+if find "$SOURCE_DIR/lib" -type l -print -quit | grep -q .; then
+  echo "安装源 lib/ 中包含符号链接，拒绝继续。" >&2
+  exit 1
+fi
 while IFS= read -r -d '' file; do
   [[ -f "$file" && ! -L "$file" ]] || {
-    echo "安装源包含非普通文件或符号链接，拒绝继续：$file" >&2
+    echo "安装源包含非普通文件，拒绝继续：$file" >&2
     exit 1
   }
 done < <(find "$SOURCE_DIR/lib" -type f -print0)
@@ -65,10 +69,7 @@ done < <(find "$SOURCE_DIR/lib" -type f -print0)
 tmp="$(mktemp "$BIN_DIR/.anq.XXXXXX")"
 cleanup() { [[ -n "${tmp:-}" ]] && rm -f -- "$tmp" || true; }
 trap cleanup EXIT
-cat > "$tmp" <<EOF
-#!/usr/bin/env bash
-exec /bin/bash "$INSTALL_DIR/menu.sh" "\$@"
-EOF
+printf '#!/usr/bin/env bash\nexec /bin/bash %q "\$@"\n' "$INSTALL_DIR/menu.sh" > "$tmp"
 chmod 0755 "$tmp"
 mv -fT -- "$tmp" "$LAUNCHER"
 tmp=""
