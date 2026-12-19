@@ -21,15 +21,43 @@ if [[ -L "$INSTALL_DIR/lib" || ( -e "$INSTALL_DIR/lib" && ! -d "$INSTALL_DIR/lib
   exit 1
 fi
 
-# Only paths owned by the current ANQ installer are eligible for removal.
-owned_files=(
-  "$INSTALL_DIR/menu.sh"
-  "$INSTALL_DIR/lib/ssh_auth.sh"
-  "$INSTALL_DIR/lib/ssh_transaction.sh"
-  "$INSTALL_DIR/lib/firewall_audit.sh"
-  "$INSTALL_DIR/lib/fail2ban_audit.sh"
-  "$LAUNCHER"
-)
+# Prefer the installer's ownership manifest. Legacy installs without one
+# retain the conservative fixed-file allowlist; malformed manifests fail closed.
+MANIFEST="$INSTALL_DIR/.anq-manifest"
+owned_files=()
+if [[ -L "$MANIFEST" || ( -e "$MANIFEST" && ! -f "$MANIFEST" ) ]]; then
+  echo "ANQ 安装清单不是普通文件或是符号链接，拒绝卸载。" >&2
+  exit 1
+fi
+if [[ -f "$MANIFEST" ]]; then
+  while IFS= read -r rel || [[ -n "$rel" ]]; do
+    [[ -n "$rel" && "$rel" != /* && "$rel" != *".."* &&
+       "$rel" =~ ^(menu\.sh|lib(/[A-Za-z0-9_.-]+)+)$ ]] || {
+      echo "ANQ 安装清单包含非法路径，拒绝卸载：$rel" >&2
+      exit 1
+    }
+    target="$INSTALL_DIR/$rel"
+    parent="$(dirname -- "$target")"
+    while [[ "$parent" == "$INSTALL_DIR/lib" || "$parent" == "$INSTALL_DIR/lib/"* ]]; do
+      if [[ -L "$parent" || ( -e "$parent" && ! -d "$parent" ) ]]; then
+        echo "清单文件父目录不安全，拒绝卸载：$parent" >&2
+        exit 1
+      fi
+      [[ "$parent" == "$INSTALL_DIR/lib" ]] && break
+      parent="$(dirname -- "$parent")"
+    done
+    owned_files+=("$target")
+  done < "$MANIFEST"
+else
+  owned_files=(
+    "$INSTALL_DIR/menu.sh"
+    "$INSTALL_DIR/lib/ssh_auth.sh"
+    "$INSTALL_DIR/lib/ssh_transaction.sh"
+    "$INSTALL_DIR/lib/firewall_audit.sh"
+    "$INSTALL_DIR/lib/fail2ban_audit.sh"
+  )
+fi
+owned_files+=("$LAUNCHER")
 for file in "${owned_files[@]}"; do
   if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
     echo "发现符号链接或非普通文件，拒绝卸载，未删除任何内容：$file" >&2
@@ -49,6 +77,7 @@ read -r -p "输入 UNINSTALL ANQ 确认：" answer
 for file in "${owned_files[@]}"; do
   [[ -e "$file" ]] && rm -f -- "$file"
 done
+[[ -f "$MANIFEST" && ! -L "$MANIFEST" ]] && rm -f -- "$MANIFEST"
 
 # Remove only empty application directories; preserve user data and unknown files.
 [[ -d "$INSTALL_DIR/lib" && ! -L "$INSTALL_DIR/lib" ]] && rmdir -- "$INSTALL_DIR/lib" 2>/dev/null || true
