@@ -174,7 +174,7 @@ printf '# menu\n' > "$manifest_src/menu.sh"
 printf '# current module\n' > "$manifest_src/lib/current.sh"
 printf '# obsolete module\n' > "$manifest_install/lib/obsolete.sh"
 printf '# user-owned unknown file\n' > "$manifest_install/lib/keep-me.txt"
-printf 'menu.sh\\nlib/obsolete.sh\\n' > "$manifest_install/.anq-manifest"
+printf 'menu.sh\nlib/obsolete.sh\n' > "$manifest_install/.anq-manifest"
 ANQ_INSTALL_DIR="$manifest_install" ANQ_BIN_DIR="$manifest_bin" bash "$manifest_src/install.sh" >/dev/null
 [[ -f "$manifest_install/lib/current.sh" && ! -e "$manifest_install/lib/obsolete.sh" ]] || {
   echo "FAIL: upgrade did not reconcile manifest-owned obsolete module" >&2; exit 1;
@@ -190,8 +190,8 @@ if grep -Fxq 'lib/obsolete.sh' "$manifest_install/.anq-manifest"; then
 fi
 
 # A malformed manifest must fail closed without deleting or replacing existing files.
-printf '../outside.sh\\n' > "$manifest_install/.anq-manifest"
-printf 'keep current\\n' > "$manifest_install/lib/current.sh"
+printf '../outside.sh\n' > "$manifest_install/.anq-manifest"
+printf 'keep current\n' > "$manifest_install/lib/current.sh"
 if ANQ_INSTALL_DIR="$manifest_install" ANQ_BIN_DIR="$manifest_bin" bash "$manifest_src/install.sh" >/dev/null 2>&1; then
   echo "FAIL: installer accepted path traversal in manifest" >&2; exit 1
 fi
