@@ -39,4 +39,17 @@ if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/
 fi
 [[ ! -e "$work/unsafe-target/test.sh" ]] || { echo "FAIL: symlink module directory target was modified" >&2; exit 1; }
 
+# Launcher quoting must remain valid when the selected installation path contains spaces.
+ANQ_INSTALL_DIR="$work/opt with space/anq" ANQ_BIN_DIR="$work/bin with space" bash "$src/install.sh" >/dev/null
+out="$("$work/bin with space/anq")"
+[[ "$out" == "test menu" ]] || { echo "FAIL: launcher did not safely quote paths containing spaces: $out" >&2; exit 1; }
+
+# Source symlinks are rejected rather than silently skipped by find -type f.
+mkdir -p "$work/source-link"
+printf '# linked payload\n' > "$work/source-link/payload.sh"
+ln -s "$work/source-link/payload.sh" "$src/lib/linked.sh"
+if ANQ_INSTALL_DIR="$work/another/anq" ANQ_BIN_DIR="$work/another/bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted symlink in source lib" >&2; exit 1
+fi
+
 echo "PASS: installer deploys and updates in isolated paths, and rejects symlink destinations/launchers"
