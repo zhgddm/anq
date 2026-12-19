@@ -2,6 +2,9 @@
 # ANQ SSH authentication audit and safe policy preview.
 # Read-only in the initial release.
 
+_ANQ_AUTH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$_ANQ_AUTH_DIR/ssh_transaction.sh"
+
 _anq_have() { command -v "$1" >/dev/null 2>&1; }
 _anq_sshd_bin() {
   if _anq_have sshd; then command -v sshd
@@ -189,147 +192,143 @@ _anq_get_sshd_value() {
     awk -v k="$key" '$1==k {print $2; exit}'
 }
 
+_anq_prod_backup() {
+  install -d -o root -g root -m 0700 "$ANQ_TXN_DIR" || return 1
+  tar -czf "$ANQ_ARCHIVE" -C / etc/ssh || return 1
+  chmod 0600 "$ANQ_ARCHIVE"
+}
+_anq_prod_schedule() {
+  local rollback_script="$ANQ_TXN_DIR/rollback.sh"
+  printf '%s\n' pending > "$ANQ_STATE" || return 1
+  chmod 0600 "$ANQ_STATE" || return 1
+  : > "$ANQ_LOCK" || return 1
+  chmod 0600 "$ANQ_LOCK" || return 1
+  cat > "$rollback_script" <<EOF
+#!/usr/bin/env bash
+set -Eeuo pipefail
+source "$_ANQ_AUTH_DIR/ssh_transaction.sh"
+_anq_timer_restore() {
+  tar -tzf "$ANQ_ARCHIVE" >/dev/null
+  tar -xzf "$ANQ_ARCHIVE" -C /
+  "$ANQ_SSHD_BIN" -t
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh || systemctl restart ssh
+  else
+    systemctl reload sshd || systemctl restart sshd
+  fi
+}
+_anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore
+EOF
+  chmod 0700 "$rollback_script" || return 1
+  systemd-run --quiet --unit="$ANQ_UNIT" --on-active=180s /bin/bash "$rollback_script"
+}
+_anq_prod_prepare() {
+  ANQ_TMP="$(mktemp)" || return 1
+  ANQ_CANDIDATE="$ANQ_TMP.new"
+  awk '
+    $0=="# ANQ MANAGED ROOT KEY POLICY BEGIN" {skip=1; next}
+    $0=="# ANQ MANAGED ROOT KEY POLICY END" {skip=0; next}
+    !skip {print}
+  ' "$ANQ_CFG" > "$ANQ_TMP" || return 1
+  {
+    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY BEGIN'
+    printf '%s\n' 'PermitRootLogin prohibit-password'
+    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY END'
+    cat "$ANQ_TMP"
+  } > "$ANQ_CANDIDATE" || return 1
+  rm -f "$ANQ_TMP"
+  "$ANQ_SSHD_BIN" -t -f "$ANQ_CANDIDATE"
+}
+_anq_prod_install() {
+  _anq_atomic_replace "$ANQ_CFG" "$ANQ_CANDIDATE" || return 1
+  rm -f "$ANQ_CANDIDATE"
+}
+_anq_prod_validate() {
+  local rp tp
+  "$ANQ_SSHD_BIN" -t || return 1
+  rp="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" root permitrootlogin)"
+  tp="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" "$ANQ_TUNNEL_USER" passwordauthentication)"
+  [[ "$rp" == prohibit-password && "$tp" == yes ]] || {
+    echo "[验证失败] root=$rp，隧道账号密码认证=$tp" >&2
+    return 1
+  }
+}
+_anq_prod_reload() {
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh
+  else
+    systemctl reload sshd
+  fi
+}
+_anq_prod_restore() {
+  tar -tzf "$ANQ_ARCHIVE" >/dev/null || return 1
+  tar -xzf "$ANQ_ARCHIVE" -C / || return 1
+  "$ANQ_SSHD_BIN" -t || return 1
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh || systemctl restart ssh
+  else
+    systemctl reload sshd || systemctl restart sshd
+  fi
+}
+_anq_prod_rollback() { _anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_prod_restore; }
+_anq_prod_cancel() { _anq_cancel_guarded "$ANQ_LOCK" "$ANQ_STATE" "$ANQ_UNIT"; }
+_anq_prod_confirm() {
+  echo
+  echo "[已应用] root 仅允许密钥认证；普通隧道账号密码认证仍为 yes。"
+  echo "请另开 SSH 会话分别测试：root 密钥登录、root 密码拒绝、隧道账号密码登录。"
+  read -r -p "三项均测试成功后输入 CONFIRM 保留修改；否则直接回车等待自动回滚: " answer
+  [[ "$answer" == CONFIRM ]] || return 1
+  _anq_confirm_guarded "$ANQ_LOCK" "$ANQ_STATE" "$ANQ_UNIT"
+}
 ssh_apply_root_key_policy() {
-  local sshd_bin cfg tunnel_user root_pub root_policy tunnel_pass
-  local backup_dir archive rollback_script unit tmp mode
+  local sshd_bin cfg tunnel_user root_pub tunnel_pass answer rc
   _anq_require_root || return 1
   sshd_bin="$(_anq_sshd_bin)" || { echo "[错误] 未找到 sshd。"; return 1; }
-  command -v systemd-run >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || {
-    echo "[错误] 当前版本要求 systemd，以便设置自动回滚；未修改配置。"; return 1;
-  }
+  command -v systemd-run >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 &&
+    command -v flock >/dev/null 2>&1 || { echo "[错误] 缺少 systemd-run/systemctl/flock；未修改配置。"; return 1; }
   cfg="/etc/ssh/sshd_config"
-  [[ -f "$cfg" ]] || { echo "[错误] 未找到 $cfg"; return 1; }
-  # Fail closed: this editor only supports a standalone sshd_config.
-  # Any Include may load files outside /etc/ssh or use nonstandard names.
+  [[ -f "$cfg" && ! -L "$cfg" ]] || { echo "[错误] 主配置不存在或为符号链接。"; return 1; }
   if grep -nE '^[[:space:]]*(Include|Match)[[:space:]]+' "$cfg" 2>/dev/null ||
      grep -RIEq '^[[:space:]]*Match[[:space:]]+' /etc/ssh/sshd_config.d 2>/dev/null; then
-    echo "[阻止] 检测到 Include/Match 配置；当前自动应用器无法安全证明所有连接上下文。"
-    echo "请先人工审查完整 SSH 配置，本次未修改 SSH。"
+    echo "[阻止] 检测到 Include/Match；当前应用器不支持该配置布局，本次未修改 SSH。"
     return 1
   fi
   echo "请输入仍需使用密码登录的 TDZ/隧道账号用户名。"
   read -r -p "隧道账号用户名: " tunnel_user
   [[ "$tunnel_user" =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || { echo "[错误] 用户名格式无效。"; return 1; }
   id "$tunnel_user" >/dev/null 2>&1 || { echo "[错误] 系统中不存在用户 $tunnel_user。"; return 1; }
-
   root_pub="$(_anq_get_sshd_value "$sshd_bin" root pubkeyauthentication)"
   tunnel_pass="$(_anq_get_sshd_value "$sshd_bin" "$tunnel_user" passwordauthentication)"
-  [[ "$root_pub" == yes ]] || { echo "[阻止] root 的公钥认证当前不是 yes。"; return 1; }
-  [[ "$tunnel_pass" == yes ]] || { echo "[阻止] 隧道账号 $tunnel_user 的密码认证当前不是 yes；为保护节点账号，不应用策略。"; return 1; }
-  [[ "$(_anq_count_root_keys)" -gt 0 ]] || { echo "[阻止] root 尚无可识别的公钥条目。"; return 1; }
-
+  [[ "$root_pub" == yes ]] || { echo "[阻止] root 公钥认证当前不是 yes。"; return 1; }
+  [[ "$tunnel_pass" == yes ]] || { echo "[阻止] 隧道账号密码认证不是 yes；拒绝应用。"; return 1; }
+  [[ "$(_anq_count_root_keys)" -gt 0 ]] || { echo "[阻止] root 尚无可识别公钥。"; return 1; }
   echo
-  echo "即将把 root SSH 登录限制为密钥认证。"
-  echo "普通用户全局 PasswordAuthentication 不会被关闭。"
-  echo "隧道账号 $tunnel_user 当前 PasswordAuthentication：$tunnel_pass"
-  echo "应用后将启动 180 秒自动回滚计时器。"
+  echo "目标：PermitRootLogin prohibit-password；不关闭普通账号密码认证。"
+  echo "将备份 /etc/ssh，并设置 180 秒自动回滚。"
   read -r -p "确认继续请输入 APPLY: " answer
   [[ "$answer" == APPLY ]] || { echo "已取消。"; return 0; }
 
-  backup_dir="/opt/anq/backups/ssh-policy-$(date +%Y%m%d-%H%M%S)"
-  install -d -m 0700 "$backup_dir"
-  archive="$backup_dir/etc-ssh.tar.gz"
-  rollback_script="$backup_dir/rollback.sh"
-  tar -czf "$archive" -C / etc/ssh || { echo "[错误] SSH 配置备份失败。"; return 1; }
-
-  cat > "$rollback_script" <<EOF
-#!/usr/bin/env bash
-set -Eeuo pipefail
-tar -tzf "$archive" >/dev/null
-tar -xzf "$archive" -C /
-if ! "$sshd_bin" -t; then
-  echo "[回滚错误] 已恢复备份，但恢复后的 sshd 配置检查失败；未重载服务。" >&2
-  exit 1
-fi
-if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
-  systemctl reload ssh || systemctl restart ssh
-else
-  systemctl reload sshd || systemctl restart sshd
-fi
-EOF
-  chmod 0700 "$rollback_script"
-  unit="anq-ssh-rollback-$(date +%s)"
-  if ! systemd-run --quiet --unit="$unit" --on-active=180s /bin/bash "$rollback_script"; then
-    echo "[错误] 无法建立自动回滚计时器，未修改 SSH 配置。"
-    return 1
+  ANQ_SSHD_BIN="$sshd_bin"
+  ANQ_CFG="$cfg"
+  ANQ_TUNNEL_USER="$tunnel_user"
+  ANQ_TXN_ID="ssh-root-policy-$(date +%Y%m%d%H%M%S)-$$"
+  ANQ_TXN_DIR="/opt/anq/backups/$ANQ_TXN_ID"
+  ANQ_ARCHIVE="$ANQ_TXN_DIR/etc-ssh.tar.gz"
+  ANQ_STATE="$ANQ_TXN_DIR/state"
+  ANQ_LOCK="$ANQ_TXN_DIR/lock"
+  ANQ_UNIT="anq-rollback-$ANQ_TXN_ID"
+  ANQ_TMP=""
+  ANQ_CANDIDATE=""
+  _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
+    _anq_prod_install _anq_prod_validate _anq_prod_reload _anq_prod_rollback \
+    _anq_prod_cancel _anq_prod_confirm
+  rc=$?
+  [[ -n "$ANQ_TMP" ]] && rm -f "$ANQ_TMP"
+  [[ -n "$ANQ_CANDIDATE" ]] && rm -f "$ANQ_CANDIDATE"
+  if [[ "$rc" -eq 0 ]]; then
+    echo "[完成] 事务已确认保留。备份与状态：$ANQ_TXN_DIR"
+  elif [[ "$rc" -eq 15 ]]; then
+    echo "[待回滚] 未确认；自动回滚保持启用。不要手动停止 timer。"
   fi
-
-  tmp="$(mktemp)"
-  awk '
-    $0=="# ANQ MANAGED ROOT KEY POLICY BEGIN" {skip=1; next}
-    $0=="# ANQ MANAGED ROOT KEY POLICY END" {skip=0; next}
-    !skip {print}
-  ' "$cfg" > "$tmp"
-  {
-    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY BEGIN'
-    printf '%s\n' 'PermitRootLogin prohibit-password'
-    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY END'
-    cat "$tmp"
-  } > "$tmp.new"
-  rm -f "$tmp"
-  if ! "$sshd_bin" -t -f "$tmp.new"; then
-    rm -f "$tmp.new"
-    echo "[错误] 候选 SSH 配置检查失败；原配置未替换，保留自动回滚计时器。"
-    return 1
-  fi
-  if ! _anq_atomic_replace "$cfg" "$tmp.new"; then
-    rm -f "$tmp.new"
-    echo "[错误] 无法原子写入 SSH 配置；原配置未主动覆盖，保留自动回滚计时器。"
-    return 1
-  fi
-  rm -f "$tmp.new"
-
-  if ! "$sshd_bin" -t; then
-    echo "[错误] sshd -t 失败，立即执行回滚。"
-    if "$rollback_script"; then
-      systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
-    else
-      echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
-    fi
-    return 1
-  fi
-  root_policy="$(_anq_get_sshd_value "$sshd_bin" root permitrootlogin)"
-  tunnel_pass="$(_anq_get_sshd_value "$sshd_bin" "$tunnel_user" passwordauthentication)"
-  if [[ "$root_policy" != prohibit-password || "$tunnel_pass" != yes ]]; then
-    echo "[错误] 有效配置验证不符合预期（root=$root_policy，隧道密码=$tunnel_pass），执行回滚。"
-    if "$rollback_script"; then
-      systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
-    else
-      echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
-    fi
-    return 1
-  fi
-
-  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
-    if ! systemctl reload ssh; then
-      echo "[错误] SSH 重载失败，立即执行回滚。"
-      if "$rollback_script"; then
-        systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
-      else
-        echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
-      fi
-      return 1
-    fi
-  else
-    if ! systemctl reload sshd; then
-      echo "[错误] SSH 重载失败，立即执行回滚。"
-      if "$rollback_script"; then
-        systemctl stop "$unit.timer" 2>/dev/null || echo "[警告] 无法取消计时器；它仍可能再次执行回滚。"
-      else
-        echo "[严重] 立即回滚失败；保留 180 秒自动回滚计时器，请勿手动取消。"
-      fi
-      return 1
-    fi
-  fi
-  echo
-  echo "[已应用] root 仅允许密钥认证；隧道账号密码认证仍为 yes。"
-  echo "自动回滚将在 180 秒后执行，除非你确认测试成功。"
-  echo "请另开 SSH 会话分别测试：root 密钥登录、root 密码拒绝、隧道账号密码登录。"
-  read -r -p "三项均测试成功后输入 CONFIRM 保留修改；否则直接回车等待自动回滚: " answer
-  if [[ "$answer" == CONFIRM ]]; then
-    systemctl stop "$unit.timer"
-    echo "[完成] 已取消自动回滚，SSH 策略保留。备份：$backup_dir"
-  else
-    echo "[待回滚] 保留自动回滚计时器，请勿手动关闭当前 SSH 会话。"
-  fi
+  return "$rc"
 }
