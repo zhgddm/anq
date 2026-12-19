@@ -126,7 +126,7 @@ echo "PASS: safe in-tree Include accepted; Match, external Include and symlink l
 mock_iptables="$test_dir/mock-iptables"
 cat > "$mock_iptables" <<'SH'
 #!/usr/bin/env bash
-printf '%s\\n' '-P INPUT ACCEPT' '-P FORWARD ACCEPT' '-P OUTPUT ACCEPT'
+printf '%s\n' '-P INPUT ACCEPT' '-P FORWARD ACCEPT' '-P OUTPUT ACCEPT'
 SH
 chmod +x "$mock_iptables"
 if _anq_iptables_has_filtering "$mock_iptables"; then
@@ -135,7 +135,7 @@ if _anq_iptables_has_filtering "$mock_iptables"; then
 fi
 cat > "$mock_iptables" <<'SH'
 #!/usr/bin/env bash
-printf '%s\\n' '-P INPUT DROP' '-P FORWARD ACCEPT' '-P OUTPUT ACCEPT'
+printf '%s\n' '-P INPUT DROP' '-P FORWARD ACCEPT' '-P OUTPUT ACCEPT'
 SH
 if ! _anq_iptables_has_filtering "$mock_iptables"; then
   echo "FAIL: DROP default policy was not detected" >&2
@@ -143,7 +143,7 @@ if ! _anq_iptables_has_filtering "$mock_iptables"; then
 fi
 cat > "$mock_iptables" <<'SH'
 #!/usr/bin/env bash
-printf '%s\\n' '-P INPUT ACCEPT' '-A INPUT -s 192.0.2.0/24 -j DROP'
+printf '%s\n' '-P INPUT ACCEPT' '-A INPUT -s 192.0.2.0/24 -j DROP'
 SH
 if ! _anq_iptables_has_filtering "$mock_iptables"; then
   echo "FAIL: explicit filtering rule was not detected" >&2
