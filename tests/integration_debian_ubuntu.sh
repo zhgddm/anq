@@ -44,11 +44,14 @@ done
 work="$(mktemp -d /tmp/anq-integration.XXXXXX)"
 unit="anq-it-rollback-${BASHPID}"
 test_user="anqit_${BASHPID}"
+root_test_user="anqroot_${BASHPID}"
 sshd_pid=""
 test_user_created=0
+root_test_user_created=0
 cleanup() {
   if [[ -n "$sshd_pid" ]]; then kill "$sshd_pid" >/dev/null 2>&1 || true; wait "$sshd_pid" 2>/dev/null || true; fi
-  if [[ "$test_user_created" == 1 ]]; then userdel "$test_user" >/dev/null 2>&1 || true; fi
+  if [[ "$test_user_created" == 1 ]]; then userdel -r "$test_user" >/dev/null 2>&1 || true; fi
+  if [[ "$root_test_user_created" == 1 ]]; then userdel "$root_test_user" >/dev/null 2>&1 || true; fi
   systemctl stop "$unit.timer" "$unit.service" >/dev/null 2>&1 || true
   systemctl reset-failed "$unit.timer" "$unit.service" >/dev/null 2>&1 || true
   rm -rf -- "$work"
@@ -96,8 +99,13 @@ mkdir -p "$work/authorized_keys"
 ssh-keygen -q -t ed25519 -N '' -f "$work/client_key"
 ssh-keygen -q -t ed25519 -N '' -f "$work/host_key"
 install -m 0600 "$work/client_key.pub" "$work/authorized_keys/root"
-useradd --no-create-home --home-dir /tmp --shell /bin/sh "$test_user"
+install -o root -g root -m 0600 "$work/client_key.pub" "$work/authorized_keys/$root_test_user"
+useradd --create-home --shell /bin/sh "$test_user"
 test_user_created=1
+useradd --non-unique --uid 0 --gid 0 --no-create-home --home-dir /root --shell /bin/sh "$root_test_user"
+root_test_user_created=1
+root_test_password="$(cat /proc/sys/kernel/random/uuid)"
+printf '%s:%s\n' "$root_test_user" "$root_test_password" | chpasswd
 user_password="ANQ-test-user-$(cat /proc/sys/kernel/random/uuid)"
 printf '%s:%s\n' "$test_user" "$user_password" | chpasswd
 install -o "$test_user" -g "$test_user" -m 0600 "$work/client_key.pub" "$work/authorized_keys/$test_user"
@@ -116,7 +124,7 @@ UsePAM no
 PermitRootLogin prohibit-password
 PermitEmptyPasswords no
 StrictModes yes
-AllowUsers root $test_user
+AllowUsers root $root_test_user $test_user
 LogLevel VERBOSE
 EOF
 sshd -t -f "$work/sshd_config" || fail "isolated sshd test config failed syntax validation"
@@ -134,20 +142,25 @@ mkdir -p /run/sshd
 sshd_pid=$!
 ready=0
 for _ in $(seq 1 10); do
-  if timeout 4s ssh -o BatchMode=yes -o ConnectTimeout=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p "$port" -i "$work/client_key" -o IdentitiesOnly=yes root@127.0.0.1 true >/dev/null 2>&1; then ready=1; break; fi
+  if timeout 4s ssh -o BatchMode=yes -o ConnectTimeout=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p "$port" -i "$work/client_key" -o IdentitiesOnly=yes "$root_test_user"@127.0.0.1 true >/dev/null 2>&1; then ready=1; break; fi
   kill -0 "$sshd_pid" 2>/dev/null || { cat "$work/sshd.log" >&2; fail "isolated sshd exited"; }
   sleep 1
 done
 [[ "$ready" == 1 ]] || { cat "$work/sshd.log" >&2; fail "isolated sshd did not accept root key"; }
-pass "root public-key login succeeded against isolated sshd"
+pass "UID 0 test account public-key login succeeded against isolated sshd"
 
 ssh_common=(-o ConnectTimeout=3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$port")
 # Root password rejection is asserted from OpenSSH effective policy; the host root password is never changed.
+if timeout 10s sshpass -p "$root_test_password" ssh "${ssh_common[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no "$root_test_user"@127.0.0.1 true >/dev/null 2>&1; then
+  fail "UID 0 test account password login unexpectedly succeeded"
+fi
+pass "UID 0 test account password login was rejected"
+
 user_result="$(timeout 10s sshpass -p "$user_password" ssh "${ssh_common[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no "$test_user"@127.0.0.1 'printf PASSWORD_AUTH_OK' 2>"$work/user-ssh.err")" ||
   { cat "$work/user-ssh.err" >&2; cat "$work/sshd.log" >&2; fail "ordinary account password login failed"; }
 [[ "$user_result" == PASSWORD_AUTH_OK ]] || fail "ordinary account returned unexpected output"
 pass "ordinary test account password login succeeded"
 
 echo
-echo "LIMIT: root password rejection is verified from sshd effective policy, not by changing the host root password."
+echo "UID 0 policy is tested with a temporary UID 0 alias account; the host root password is never changed."
 echo "This does not test ANQ live policy-apply branches. Host root password, sshd config, and SSH service are untouched."
