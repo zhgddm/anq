@@ -164,6 +164,28 @@ ssh_import_root_key() {
   echo "[重要] 现在请另开一个 SSH 会话，用该密钥实际登录 root；不要关闭当前会话。"
 }
 
+# Replace a config file atomically on the same filesystem.
+# The target remains untouched if preparing the replacement fails.
+_anq_atomic_replace() {
+  local target="$1" source_file="$2" dir tmp owner group mode
+  [[ -f "$target" && -f "$source_file" ]] || return 1
+  dir="$(dirname -- "$target")"
+  owner="$(stat -c '%u' "$target")" || return 1
+  group="$(stat -c '%g' "$target")" || return 1
+  mode="$(stat -c '%a' "$target")" || return 1
+  tmp="$(mktemp "$dir/.anq-ssh-config.XXXXXX")" || return 1
+  if ! cat -- "$source_file" > "$tmp" ||
+     ! chown "$owner:$group" "$tmp" ||
+     ! chmod "$mode" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -f -- "$tmp" "$target"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
 _anq_get_sshd_value() {
   local sshd_bin="$1" user="$2" key="$3"
   "$sshd_bin" -T -C "user=$user,host=localhost,addr=127.0.0.1" 2>/dev/null |
@@ -235,7 +257,6 @@ EOF
     return 1
   fi
 
-  mode="$(stat -c '%a' "$cfg")"
   tmp="$(mktemp)"
   awk '
     $0=="# ANQ MANAGED ROOT KEY POLICY BEGIN" {skip=1; next}
@@ -247,9 +268,14 @@ EOF
     printf '%s\n' 'PermitRootLogin prohibit-password'
     printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY END'
     cat "$tmp"
-  } > "$cfg"
+  } > "$tmp.new"
   rm -f "$tmp"
-  chmod "$mode" "$cfg"
+  if ! _anq_atomic_replace "$cfg" "$tmp.new"; then
+    rm -f "$tmp.new"
+    echo "[错误] 无法原子写入 SSH 配置；原配置未主动覆盖，保留自动回滚计时器。"
+    return 1
+  fi
+  rm -f "$tmp.new"
 
   if ! "$sshd_bin" -t; then
     echo "[错误] sshd -t 失败，立即执行回滚。"
