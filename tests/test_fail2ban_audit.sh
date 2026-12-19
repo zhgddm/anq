@@ -155,6 +155,15 @@ grep -Fq '[跳过] 符号链接或非普通文件。' <<<"$out" || { echo "FAIL:
 grep -Fq '不会修改文件、重载服务或推断配置优先级' <<<"$out" || { echo "FAIL: preview safety notice missing" >&2; exit 1; }
 echo "PASS: read-only Fail2ban config preview shows overrides and skips symlinks"
 
+# Preview bounds: oversized files and content beyond the line cap are not printed.
+head -c 262145 /dev/zero > "$cfg/jail.d/oversized.conf"
+seq 1 301 | sed 's/^/LINE_/' > "$cfg/jail.d/long.conf"
+out="$(ANQ_F2B_CONFIG_ROOT="$cfg" _anq_fail2ban_config_preview)"
+grep -Fq '超过 256 KiB 预览上限' <<<"$out" || { echo "FAIL: oversized config was not skipped" >&2; exit 1; }
+grep -Fq '文件超过 300 行，仅显示前 300 行' <<<"$out" || { echo "FAIL: long config truncation notice missing" >&2; exit 1; }
+[[ "$out" != *'LINE_301'* ]] || { echo "FAIL: preview exceeded 300-line cap" >&2; exit 1; }
+echo "PASS: config preview enforces file-size and line-count limits"
+
 # Empty selection must split the comma-separated jail list into separate records.
 out="$(_anq_fail2ban_jail_settings <<< '')"
 grep -Fq '========== sshd 参数（只读） ==========' <<<"$out" || { echo "FAIL: blank selection omitted first jail" >&2; exit 1; }
