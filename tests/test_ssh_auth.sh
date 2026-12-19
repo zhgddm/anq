@@ -74,12 +74,29 @@ fi
   echo "FAIL: failed replacement modified the original file" >&2
   exit 1
 }
+ln -s "$test_dir/sshd_config" "$test_dir/sshd_config.link"
+if _anq_atomic_replace "$test_dir/sshd_config.link" "$test_dir/replacement"; then
+  echo "FAIL: atomic replacement accepted a symlink target" >&2
+  exit 1
+fi
+[[ -L "$test_dir/sshd_config.link" && "$(cat "$test_dir/sshd_config")" == "preserve-me" ]] || {
+  echo "FAIL: symlink rejection changed the target" >&2
+  exit 1
+}
+# Candidate syntax validation must happen before the live config is replaced.
+candidate_line="$(grep -nF '"$sshd_bin" -t -f "$tmp.new"' "$LIB" | cut -d: -f1)"
+replace_line="$(grep -nF '_anq_atomic_replace "$cfg" "$tmp.new"' "$LIB" | cut -d: -f1)"
+[[ -n "$candidate_line" && -n "$replace_line" && "$candidate_line" -lt "$replace_line" ]] || {
+  echo "FAIL: candidate sshd -t validation is not before atomic replacement" >&2
+  exit 1
+}
 
 echo "PASS: menu.sh and lib/ssh_auth.sh syntax"
 echo "PASS: required SSH/firewall functions loaded"
 echo "PASS: no global PasswordAuthentication no directive"
 echo "PASS: root-only key policy and Include/Match fail-closed guard"
 echo "PASS: rollback timer guard and rollback-failure preservation"
-echo "PASS: atomic config replacement, mode preservation, and failure safety"
+echo "PASS: atomic config replacement, metadata preservation, symlink rejection, and failure safety"
+echo "PASS: candidate sshd syntax validation precedes live config replacement"
 echo "NOTE: static checks only; no host configuration is changed."
 echo "NOTE: systemd timer behavior and remote authentication still require isolated Debian/Ubuntu integration tests."
