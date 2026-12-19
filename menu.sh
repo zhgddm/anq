@@ -105,6 +105,7 @@ firewall_menu() {
     echo "1. 防火墙规则审计（IPv4/IPv6、链策略）"
     echo "2. 本机 TCP/UDP 监听端口"
     echo "3. NAT / 端口转发规则"
+    echo "4. 监听端口清单与重复端口提示"
     echo "安全说明：以上功能只读，不会启停服务、添加/删除规则或清空规则。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
@@ -112,6 +113,7 @@ firewall_menu() {
       1) _anq_firewall_rules_audit; pause ;;
       2) _anq_fw_listeners; pause ;;
       3) _anq_firewall_nat_audit; pause ;;
+      4) _anq_fw_port_inventory; pause ;;
       0) return ;;
       *) echo "无效选项"; sleep 1 ;;
     esac
