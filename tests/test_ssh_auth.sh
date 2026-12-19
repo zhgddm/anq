@@ -53,7 +53,11 @@ grep -Fq 'state="$(cat -- "$state_file")"' "$TXN_LIB" || {
   echo "FAIL: missing transaction state must not default to pending" >&2
   exit 1
 }
-grep -Fq 'tar -tzf "$archive" >/dev/null' "$LIB" || {
+grep -Fq 'retry_unit="$ANQ_UNIT-retry-$(date +%s)"' "$LIB" || {
+  echo "FAIL: failed timer rollback retry is missing" >&2
+  exit 1
+}
+grep -Fq 'tar -tzf "$ANQ_ARCHIVE" >/dev/null' "$LIB" || {
   echo "FAIL: rollback archive validation missing" >&2
   exit 1
 }
@@ -96,8 +100,8 @@ fi
   exit 1
 }
 # Candidate syntax validation must happen before the live config is replaced.
-candidate_line="$(grep -nF '"$sshd_bin" -t -f "$tmp.new"' "$LIB" | cut -d: -f1)"
-replace_line="$(grep -nF '_anq_atomic_replace "$cfg" "$tmp.new"' "$LIB" | cut -d: -f1)"
+candidate_line="$(grep -nF '"$ANQ_SSHD_BIN" -t -f "$ANQ_CANDIDATE"' "$LIB" | cut -d: -f1)"
+replace_line="$(grep -nF '_anq_atomic_replace "$ANQ_CFG" "$ANQ_CANDIDATE"' "$LIB" | cut -d: -f1)"
 [[ -n "$candidate_line" && -n "$replace_line" && "$candidate_line" -lt "$replace_line" ]] || {
   echo "FAIL: candidate sshd -t validation is not before atomic replacement" >&2
   exit 1
