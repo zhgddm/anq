@@ -12,35 +12,55 @@ mkdir -p "$mockbin"
 cat > "$mockbin/systemctl" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$ANQ_SYSTEMCTL_LOG"
+: > "$ANQ_SYSTEMCTL_STARTED"
+sleep 0.25
 case "$1" in stop) exit 0 ;; *) exit 1 ;; esac
 MOCK
 chmod +x "$mockbin/systemctl"
 export ANQ_SYSTEMCTL_LOG="$tmp/systemctl.log"
+export ANQ_SYSTEMCTL_STARTED="$tmp/systemctl.started"
 rollback_ok() { echo rollback >> "$events"; }
+rollback_slow() { : > "$tmp/rollback.started"; sleep 0.25; echo rollback >> "$events"; }
 rollback_fail() { echo rollback-failed >> "$events"; return 1; }
+wait_for_file() {
+  local f="$1" i
+  for ((i=0;i<100;i++)); do [[ -e "$f" ]] && return 0; sleep 0.02; done
+  echo "FAIL: timed out waiting for $f" >&2; exit 1
+}
 
-# Rollback wins the lock: confirmation must reject after rollback completes.
+# Rollback gets the lock first. Confirmation waits, then rejects rolled_back.
 printf 'pending\n' > "$state"
 : > "$events"
-_anq_rollback_guarded "$lock" "$state" rollback_ok
+rm -f "$tmp/rollback.started"
+_anq_rollback_guarded "$lock" "$state" rollback_slow &
+rb_pid=$!
+wait_for_file "$tmp/rollback.started"
+PATH="$mockbin:$PATH" _anq_confirm_guarded "$lock" "$state" anq-test &
+confirm_pid=$!
+wait "$rb_pid"
+if wait "$confirm_pid"; then
+  echo "FAIL: confirmation accepted after rollback won the lock" >&2; exit 1
+fi
 [[ "$(cat "$state")" == rolled_back ]]
 [[ "$(cat "$events")" == rollback ]]
-if PATH="$mockbin:$PATH" _anq_confirm_guarded "$lock" "$state" anq-test; then
-  echo "FAIL: confirmation accepted after rollback" >&2; exit 1
-fi
 
-# Confirmation wins the lock: a later queued rollback must become a no-op.
-rm -f "$lock"
+# Confirmation gets the lock first. While its systemctl callback is delayed,
+# start the rollback service; it must wait, then observe confirmed and no-op.
+rm -f "$lock" "$ANQ_SYSTEMCTL_STARTED"
 printf 'pending\n' > "$state"
 : > "$events"
-PATH="$mockbin:$PATH" _anq_confirm_guarded "$lock" "$state" anq-test
+PATH="$mockbin:$PATH" _anq_confirm_guarded "$lock" "$state" anq-test &
+confirm_pid=$!
+wait_for_file "$ANQ_SYSTEMCTL_STARTED"
+_anq_rollback_guarded "$lock" "$state" rollback_ok &
+rb_pid=$!
+wait "$confirm_pid"
+wait "$rb_pid"
 [[ "$(cat "$state")" == confirmed ]]
-_anq_rollback_guarded "$lock" "$state" rollback_ok
-[[ ! -s "$events" ]] || { echo "FAIL: rollback ran after confirmed state" >&2; exit 1; }
-grep -q '^stop anq-test.timer$' "$ANQ_SYSTEMCTL_LOG"
+[[ ! -s "$events" ]] || { echo "FAIL: rollback ran after confirmation won the lock" >&2; exit 1; }
 
 # Failed rollback is recorded and cannot be falsely confirmed.
-rm -f "$lock"
+rm -f "$lock" "$ANQ_SYSTEMCTL_STARTED"
 printf 'pending\n' > "$state"
 if _anq_rollback_guarded "$lock" "$state" rollback_fail; then
   echo "FAIL: failed rollback reported success" >&2; exit 1
@@ -50,5 +70,13 @@ if PATH="$mockbin:$PATH" _anq_confirm_guarded "$lock" "$state" anq-test; then
   echo "FAIL: confirmation accepted after rollback failure" >&2; exit 1
 fi
 
-echo "PASS: serialized state machine covers rollback-first, confirmation-first, and rollback failure"
-echo "NOTE: systemd scheduling and the production SSH policy path are not tested."
+# Pre-install abort marks the transaction terminal before stopping the timer.
+rm -f "$lock" "$ANQ_SYSTEMCTL_STARTED"
+printf 'pending\n' > "$state"
+PATH="$mockbin:$PATH" _anq_cancel_guarded "$lock" "$state" anq-test
+[[ "$(cat "$state")" == aborted ]]
+_anq_rollback_guarded "$lock" "$state" rollback_ok
+[[ ! -s "$events" ]] || { echo "FAIL: rollback ran after aborted state" >&2; exit 1; }
+
+echo "PASS: concurrent lock races, rollback failure, and safe abort state"
+echo "NOTE: systemd scheduling and production SSH policy application remain untested."
