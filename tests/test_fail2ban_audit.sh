@@ -207,7 +207,7 @@ if _anq_f2b_backup_validate_archive "$symlink_archive" "fail2ban-config" >/dev/n
 fi
 ln "$work/payload" "$work/archive-hardlink"
 hardlink_archive="$backup_dir/fail2ban-20990101-010103.tar.gz"
-tar -czf "$hardlink_archive" --transform='s|^archive-hardlink$|fail2ban-config/jail.local|' -C "$work" archive-hardlink
+tar -czf "$hardlink_archive" --transform='s|^payload$|fail2ban-config/payload|' --transform='s|^archive-hardlink$|fail2ban-config/jail.local|' -C "$work" payload archive-hardlink
 if _anq_f2b_backup_validate_archive "$hardlink_archive" "fail2ban-config" >/dev/null 2>&1; then
   echo "FAIL: archive containing a hardlink was accepted" >&2; exit 1
 fi
