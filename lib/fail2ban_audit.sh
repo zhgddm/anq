@@ -318,6 +318,76 @@ _anq_fail2ban_restore_recover() (
   _anq_f2b_restore_recover_txn "$root" "$txn"
 )
 
+
+_anq_fail2ban_reload() (
+  local root="\${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}" status jail_list confirm file lock_fd output after
+  local -a config_files=()
+  echo "========== Fail2ban 受控重载 =========="
+  _anq_f2b_require_root || { echo "重载必须由 root 执行。"; return 1; }
+  command -v fail2ban-client >/dev/null 2>&1 || { echo "未找到 fail2ban-client。"; return 1; }
+  command -v systemctl >/dev/null 2>&1 || { echo "未找到 systemctl，无法确认服务状态，拒绝重载。"; return 1; }
+  [[ -d "$root" && ! -L "$root" ]] || { echo "配置目录不存在或不安全。"; return 1; }
+  systemctl is-active --quiet fail2ban || { echo "Fail2ban 服务当前未运行，拒绝执行 reload。"; return 1; }
+  _anq_f2b_run 8 fail2ban-client ping >/dev/null 2>&1 || { echo "Fail2ban 服务端无响应，拒绝重载。"; return 1; }
+  status="$(_anq_f2b_run 8 fail2ban-client status 2>&1)" || { echo "$status"; echo "无法读取当前运行状态。"; return 1; }
+  jail_list="$(awk -F: '/Jail list:/ {sub(/^[[:space:]]*/, "", $2); print $2; found=1} END {if (!found) exit 1}' <<<"$status")" || {
+    echo "无法解析当前运行 jail 列表，拒绝重载。"
+    return 1
+  }
+  echo "当前运行中的 jail：\${jail_list:-（空）}"
+  echo "磁盘覆盖配置文件（不代表完整生效配置）："
+  shopt -s nullglob
+  for file in "$root"/fail2ban.local "$root"/jail.local "$root"/fail2ban.d/*.conf "$root"/jail.d/*.conf; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    config_files+=("$file")
+  done
+  shopt -u nullglob
+  if (("\${#config_files[@]}" == 0)); then
+    echo "  未发现常见 local/drop-in 覆盖文件。"
+  else
+    for file in "\${config_files[@]}"; do
+      if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum -- "$file"
+      else
+        printf '  %s\n' "$file"
+      fi
+    done
+  fi
+  echo "检查磁盘配置语法（fail2ban-client -t）："
+  output="$(_anq_f2b_run 15 fail2ban-client -t 2>&1)" || {
+    printf '%s\n' "$output"
+    echo "语法检查失败或超时，未执行 reload。"
+    return 1
+  }
+  printf '%s\n' "$output"
+  echo "注意：Fail2ban 不提供通用的完整内存配置 diff；上面展示的是当前运行 jail 与磁盘覆盖文件清单/指纹，不是逐项配置差异。"
+  echo "reload 会让 Fail2ban 重新读取配置，可能新增/移除 jail 或更新过滤器与动作；不会修改 ANQ 文件，也不会自动重启系统服务。"
+  read -r -p "输入 RELOAD FAIL2BAN 确认重载: " confirm
+  [[ "$confirm" == "RELOAD FAIL2BAN" ]] || { echo "确认不匹配，未执行 reload。"; return 1; }
+  command -v flock >/dev/null 2>&1 || { echo "缺少 flock，拒绝重载。"; return 1; }
+  [[ ! -L "$root/.anq-fail2ban.lock" ]] || { echo "锁文件是符号链接，拒绝操作。"; return 1; }
+  exec {lock_fd}>"$root/.anq-fail2ban.lock" || return 1
+  flock -n "$lock_fd" || { echo "另一个 ANQ Fail2ban 变更事务正在运行。"; return 1; }
+  systemctl is-active --quiet fail2ban || { echo "确认期间服务状态发生变化，取消重载。"; return 1; }
+  _anq_f2b_run 30 fail2ban-client reload
+  local reload_rc=$?
+  if ((reload_rc != 0)); then
+    echo "Fail2ban reload 命令失败（退出码 $reload_rc）；未自动重启服务或修改配置。"
+    return 1
+  fi
+  _anq_f2b_run 8 fail2ban-client ping >/dev/null 2>&1 || {
+    echo "警告：reload 后服务端 ping 失败；未自动重启服务，请检查日志。"
+    return 1
+  }
+  after="$(_anq_f2b_run 8 fail2ban-client status 2>&1)" || {
+    echo "警告：reload 后无法读取服务状态；未自动重启服务。"
+    return 1
+  }
+  echo "reload 命令完成。重载后状态："
+  printf '%s\n' "$after"
+  echo "请核对 jail 列表、封禁动作与日志；ANQ 未自动重启 Fail2ban。"
+)
+
 _anq_fail2ban_backup_restore() (
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
