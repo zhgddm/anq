@@ -126,6 +126,7 @@ reset_fixture() {
   rm -f "$ANQ_TEST_RELOAD_MARKER"
   ANQ_TEST_FAIL_CANDIDATE=""
   ANQ_TEST_FAIL_RESTORE=""
+  ANQ_TEST_FAIL_BACKUP=""
 }
 run_transaction() {
   _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
