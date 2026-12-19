@@ -101,11 +101,16 @@ _anq_f2b_ip_is_banned() {
   status="$(_anq_f2b_run 8 fail2ban-client status "$jail" 2>/dev/null)" || return 2
   awk -v wanted="$ip" '
     /Banned IP list:/ {
+      seen=1
       sub(/^.*Banned IP list:[[:space:]]*/, "")
       n=split($0,a,/[[:space:]]+/)
       for(i=1;i<=n;i++) if(a[i]==wanted) found=1
     }
-    END { exit(found ? 0 : 1) }
+    END {
+      if(found) exit 0
+      if(seen) exit 1
+      exit 2
+    }
   ' <<<"$status"
 }
 
