@@ -23,6 +23,8 @@ jobs:
           bash -n lib/firewall_audit.sh
           bash -n lib/fail2ban_audit.sh
           bash -n lib/platform.sh
+          bash -n lib/system_audit.sh
+          bash -n tests/test_system_audit.sh
           bash -n tests/integration_debian_ubuntu.sh
           bash -n tests/test_sshd_config_matrix.sh
       - name: Static and fault-injection tests
@@ -36,6 +38,7 @@ jobs:
           bash tests/test_ssh_transaction.sh
           bash tests/test_ssh_production_callbacks.sh
           bash tests/test_platform.sh
+          bash tests/test_system_audit.sh
 
   distro-matrix:
     name: ${{ matrix.distro }} platform tests
@@ -75,8 +78,11 @@ jobs:
           bash -n install.sh
           bash -n uninstall.sh
           bash -n lib/platform.sh
+          bash -n lib/system_audit.sh
+          bash -n tests/test_system_audit.sh
           bash -n tests/integration_debian_ubuntu.sh
           bash tests/test_platform.sh
+          bash tests/test_system_audit.sh
           bash tests/test_sshd_config_matrix.sh
       - name: Installer, firewall and Fail2ban tests
         working-directory: anq
