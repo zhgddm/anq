@@ -89,3 +89,25 @@ jobs:
           bash tests/test_ssh_lock.sh
           bash tests/test_ssh_transaction.sh
           bash tests/test_ssh_production_callbacks.sh
+
+  vm-integration:
+    name: ${{ matrix.distro }} isolated systemd and SSH integration
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: Ubuntu 22.04
+            runner: ubuntu-22.04
+          - distro: Ubuntu 24.04
+            runner: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install disposable-VM test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openssh-server openssh-client sshpass python3 util-linux
+      - name: Run isolated systemd timer and loopback SSH integration
+        run: sudo env ANQ_DISPOSABLE_VM=YES bash tests/integration_debian_ubuntu.sh
