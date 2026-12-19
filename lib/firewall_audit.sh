@@ -64,6 +64,52 @@ _anq_fw_listeners() {
   _anq_fw_run 8 ss -H -lntup 2>&1 || echo "读取失败或超时"
 }
 
+_anq_fw_port_inventory() {
+  local output
+  if ! command -v ss >/dev/null 2>&1; then
+    echo "缺少 ss（通常由 iproute2 提供），无法分析监听端口。"
+    return 0
+  fi
+  if ! output="$(_anq_fw_run 8 ss -H -lntup 2>&1)"; then
+    echo "监听端口读取失败或超时。"
+    return 0
+  fi
+  echo "协议 / 本地端点 / 进程："
+  if [[ -z "$output" ]]; then
+    echo "未发现 TCP/UDP 监听套接字。"
+    return 0
+  fi
+  awk '
+    {
+      proto=$1
+      endpoint=$5
+      port=endpoint
+      sub(/^.*:/, "", port)
+      if ((proto=="tcp" || proto=="tcp6" || proto=="udp" || proto=="udp6") && port ~ /^[0-9]+$/) {
+        key=proto "|" port
+        count[key]++
+        row[++n]=$0
+        rowkey[n]=key
+        label[key]=proto "/" port
+      }
+    }
+    END {
+      for (i=1; i<=n; i++) print "  " row[i]
+      print ""
+      print "同协议同端口的多监听提示："
+      duplicates=0
+      for (key in count) {
+        if (count[key] > 1) {
+          print "  " label[key] "：发现 " count[key] " 条监听记录；需核对绑定地址、IPv4/IPv6 双栈及 SO_REUSEPORT。"
+          duplicates++
+        }
+      }
+      if (duplicates==0) print "  未发现同协议同端口的多条监听记录。"
+    }
+  ' <<<"$output"
+  echo "注意：多条记录不一定是冲突；此处不自动判定地址重叠，也不检查云安全组或上游 NAT。"
+}
+
 _anq_fw_nat_audit() {
   local found=0 bin output
   for bin in iptables-save ip6tables-save; do
