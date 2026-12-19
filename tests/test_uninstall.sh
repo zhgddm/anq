@@ -43,4 +43,17 @@ fi
   echo "FAIL: symlink rejection did not leave all files untouched" >&2; exit 1;
 }
 
+
+# A symlinked module directory must also abort before touching external files.
+mkdir -p "$work/symlink-lib-install" "$work/symlink-lib-bin" "$work/external-lib"
+printf 'external module\n' > "$work/external-lib/ssh_auth.sh"
+ln -s "$work/external-lib" "$work/symlink-lib-install/lib"
+printf 'launcher\n' > "$work/symlink-lib-bin/anq"
+if printf 'UNINSTALL ANQ\n' | ANQ_INSTALL_DIR="$work/symlink-lib-install" ANQ_BIN_DIR="$work/symlink-lib-bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null 2>&1; then
+  echo "FAIL: uninstaller accepted a symlinked module directory" >&2; exit 1
+fi
+[[ -f "$work/external-lib/ssh_auth.sh" && -f "$work/symlink-lib-bin/anq" ]] || {
+  echo "FAIL: symlinked module directory rejection modified external files" >&2; exit 1;
+}
+
 echo "PASS: uninstaller requires exact confirmation, removes only owned files, preserves data, and rejects symlinks"
