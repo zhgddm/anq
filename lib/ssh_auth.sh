@@ -196,6 +196,7 @@ _anq_get_sshd_value() {
 }
 
 _anq_prod_backup() {
+  [[ ! -e "$ANQ_TXN_DIR" ]] || { echo "[事务] 事务目录已存在，拒绝复用。" >&2; return 1; }
   install -d -o root -g root -m 0700 "$ANQ_TXN_DIR" || return 1
   tar -czf "$ANQ_ARCHIVE" -C / etc/ssh || return 1
   chmod 0600 "$ANQ_ARCHIVE"
@@ -419,7 +420,7 @@ ssh_apply_root_key_policy() {
   ANQ_SSHD_BIN="$sshd_bin"
   ANQ_CFG="$cfg"
   ANQ_TUNNEL_USER="$tunnel_user"
-  ANQ_TXN_ID="ssh-root-policy-$(date +%Y%m%d%H%M%S)-$$"
+  ANQ_TXN_ID="ssh-root-policy-$(date +%s%N)-$"
   ANQ_TXN_DIR="/opt/anq/backups/$ANQ_TXN_ID"
   ANQ_ARCHIVE="$ANQ_TXN_DIR/etc-ssh.tar.gz"
   ANQ_STATE="$ANQ_TXN_DIR/state"
