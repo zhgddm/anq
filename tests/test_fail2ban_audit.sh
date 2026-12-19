@@ -47,6 +47,17 @@ OUT
       exit 2
     fi
     ;;
+  get)
+    jail="$2"; key="$3"
+    [[ "$jail" == "sshd" ]] || exit 2
+    case "$key" in
+      bantime) echo "3600" ;;
+      findtime) echo "600" ;;
+      maxretry) echo "5" ;;
+      ignoreip) echo "127.0.0.1/8 ::1" ;;
+      *) exit 2 ;;
+    esac
+    ;;
   set)
     printf '%s\n' "$*" >> "$F2B_CALL_LOG"
     jail="$2"; action="$3"; ip="$4"
@@ -120,3 +131,13 @@ else
   [[ "$?" -eq 2 ]] || { echo "FAIL: missing Banned IP list label did not fail closed" >&2; exit 1; }
 fi
 echo "PASS: banned IP parser handles IPv4/IPv6, empty lists and malformed status safely"
+
+# Read-only runtime jail settings: supported values are displayed; no set command is issued.
+before="$(wc -l < "$F2B_CALL_LOG")"
+out="$(_anq_fail2ban_jail_settings <<< 'sshd')"
+for expected in 'bantime：' '3600' 'findtime：' '600' 'maxretry：' '5' 'ignoreip：' '127.0.0.1/8 ::1'; do
+  grep -Fq "$expected" <<<"$out" || { echo "FAIL: jail setting missing: $expected" >&2; exit 1; }
+done
+after="$(wc -l < "$F2B_CALL_LOG")"
+[[ "$before" -eq "$after" ]] || { echo "FAIL: read-only settings inspection invoked a ban mutation" >&2; exit 1; }
+echo "PASS: read-only jail bantime/findtime/maxretry/ignoreip inspection"
