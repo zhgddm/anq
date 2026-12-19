@@ -90,6 +90,9 @@ grep -Fq '"$sshd_bin" -t' "$LIB" || {
   exit 1
 }
 
+test_dir="$(mktemp -d)"
+trap 'rm -rf "$test_dir"' EXIT
+
 # Exercise Include-layout validation against isolated Debian-style drop-ins.
 ssh_fixture="$test_dir/ssh-layout"
 mkdir -p "$ssh_fixture/sshd_config.d/nested"
@@ -119,9 +122,7 @@ if _anq_ssh_config_layout_supported "$ssh_fixture"; then
 fi
 echo "PASS: safe in-tree Include accepted; Match, external Include and symlink layouts rejected"
 
-# Exercise atomic replacement only inside a disposable temporary directory.
-test_dir="$(mktemp -d)"
-trap 'rm -rf "$test_dir"' EXIT
+# Exercise atomic replacement only inside the same disposable temporary directory.
 printf 'original\n' > "$test_dir/sshd_config"
 chmod 0640 "$test_dir/sshd_config"
 printf 'replacement\n' > "$test_dir/replacement"
