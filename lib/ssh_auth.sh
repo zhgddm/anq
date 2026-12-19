@@ -329,7 +329,7 @@ ssh_apply_root_key_policy() {
   ANQ_SSHD_BIN="$sshd_bin"
   ANQ_CFG="$cfg"
   ANQ_TUNNEL_USER="$tunnel_user"
-  ANQ_TXN_ID="ssh-root-policy-$(date +%s%N)-$"
+  ANQ_TXN_ID="ssh-root-policy-$(date +%s%N)-$$"
   ANQ_TXN_DIR="/opt/anq/backups/$ANQ_TXN_ID"
   ANQ_ARCHIVE="$ANQ_TXN_DIR/etc-ssh.tar.gz"
   ANQ_STATE="$ANQ_TXN_DIR/state"
