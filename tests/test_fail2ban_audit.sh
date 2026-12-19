@@ -248,6 +248,19 @@ shopt -u nullglob
 unset F2B_TEST_CONFIG_FAIL_ALWAYS
 echo "PASS: Fail2ban restore atomically replaces overrides, rolls back syntax failures and preserves snapshots if rollback validation fails"
 
+# Simulate a process interruption after two journaled file operations.
+interrupted="$backup_dir/.restore.interrupted01"
+mkdir -m 700 -p "$interrupted/previous"
+printf '%s\n' '[DEFAULT]' 'bantime = 1h' > "$interrupted/previous/jail.local"
+printf '%s\n' '[DEFAULT]' 'bantime = 55h' > "$cfg/jail.local"
+printf '%s\n' '[sshd]' 'enabled = true' > "$cfg/jail.d/recovery-new.conf"
+printf '%s\n' 'EXIST|jail.local' 'NEW|jail.d/recovery-new.conf' > "$interrupted/journal"
+_anq_f2b_restore_recover_txn "$cfg" "$interrupted" >/dev/null
+grep -Fq 'bantime = 1h' "$cfg/jail.local" || { echo "FAIL: interrupted recovery did not restore original file" >&2; exit 1; }
+[[ ! -e "$cfg/jail.d/recovery-new.conf" ]] || { echo "FAIL: interrupted recovery did not remove newly created file" >&2; exit 1; }
+[[ ! -e "$interrupted" ]] || { echo "FAIL: successful interrupted recovery did not clean transaction" >&2; exit 1; }
+echo "PASS: journal recovery restores original files and removes transaction-created files"
+
 
 # Empty selection must split the comma-separated jail list into separate records.
 out="$(_anq_fail2ban_jail_settings <<< '')"
