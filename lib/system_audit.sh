@@ -4,8 +4,8 @@
 _ANQ_SYSTEM_ROOT="${ANQ_SYSTEM_AUDIT_ROOT:-/}"
 
 _anq_sys_path() {
-  local path="$1"
-  printf '%s%s' "${_ANQ_SYSTEM_ROOT%/}" "$path"
+  local path="$1" root="${ANQ_SYSTEM_AUDIT_ROOT:-$_ANQ_SYSTEM_ROOT}"
+  printf '%s%s' "${root%/}" "$path"
 }
 
 _anq_sys_file_mode() {
