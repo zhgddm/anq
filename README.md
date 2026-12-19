@@ -22,6 +22,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - SSH 配置布局检查：支持配置树内的普通 Include/drop-in（包括 Debian/Ubuntu 常见的 sshd_config.d）；发现 Match、配置树符号链接、引号形式 Include 或指向 /etc/ssh 之外的 Include 时 fail closed，不自动应用策略。
 - 公钥导入会拒绝 authorized_keys 符号链接/非普通文件，使用同目录临时文件与原子替换，避免覆盖硬链接指向的其他文件；原文件先备份。
 - 防火墙只读审计：查看 IPv4/IPv6 iptables 过滤链策略与端口/NAT 规则、nftables base chain/hook/policy 与 NAT 规则、本机 TCP/UDP 监听套接字；提供同协议同端口多监听提示，但不把多条记录直接判定为冲突；命令设有超时保护，不执行规则变更。
+- Fail2ban 只读审计：检测服务与客户端响应，读取已加载 jail、各 jail 失败/封禁统计及封禁 IP，并执行 fail2ban-client -t 配置语法检查；不执行封禁/解封、不启停服务、不修改配置。
 - 防火墙与 Fail2ban 菜单目前只读，不会自动启停或改规则。
 
 限制：
@@ -29,7 +30,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 公钥条目存在不等于密钥登录已验证成功。
 - root 策略应用前必须指定真实隧道账号；若该账号密码认证不是 yes，程序会拒绝修改。
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
-- 目前尚未实现防火墙规则编辑、端口/转发冲突的自动判定、Fail2ban 配置管理和完整跨版本 CI。当前防火墙审计只展示本机可见规则与监听，不会判断云厂商安全组或上游 NAT。
+- 目前尚未实现防火墙规则编辑、端口/转发冲突的自动判定、Fail2ban jail/动作配置管理和完整跨版本 CI。Fail2ban 配置检查仅调用 fail2ban-client -t，不会自动修复配置。当前防火墙审计只展示本机可见规则与监听，不会判断云厂商安全组或上游 NAT。
 
 ## 隔离集成测试
 
