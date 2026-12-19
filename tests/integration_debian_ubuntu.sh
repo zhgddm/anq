@@ -15,10 +15,16 @@ for cmd in sshd systemctl systemd-run tar; do
   command -v "$cmd" >/dev/null 2>&1 || fail "missing required command: $cmd"
 done
 [[ "$(ps -p 1 -o comm= | tr -d ' ')" == systemd ]] || fail "PID 1 is not systemd; run in a systemd-enabled disposable VM"
-systemctl is-system-running >/dev/null 2>&1 || {
+state="$(systemctl is-system-running 2>/dev/null || true)"
+deadline=$((SECONDS + 60))
+while [[ "$state" == starting && "$SECONDS" -lt "$deadline" ]]; do
+  sleep 2
   state="$(systemctl is-system-running 2>/dev/null || true)"
-  [[ "$state" == degraded ]] || fail "systemd is not operational (state: ${state:-unknown})"
-}
+done
+case "$state" in
+  running|degraded) ;;
+  *) fail "systemd is not operational (state: ${state:-unknown})" ;;
+esac
 
 # Read-only validation of the host sshd configuration. No reload or restart.
 sshd -t || fail "current sshd configuration is invalid"
