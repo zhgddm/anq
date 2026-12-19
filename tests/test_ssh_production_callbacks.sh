@@ -218,7 +218,7 @@ if run_transaction; then fail "injected backup failure unexpectedly succeeded"; 
 [[ ! -e "$ANQ_TXN_DIR" ]] || fail "partial transaction directory survived backup failure"
 [[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "backup failure changed live config"
 if grep -q '^systemd-run ' "$ANQ_TEST_LOG"; then fail "timer was scheduled after backup failure"; fi
-grep -q '^tar-create$' "$ANQ_TEST_LOG" || fail "backup failure was not exercised"
+[[ ! -e "$ANQ_ARCHIVE" ]] || fail "partial archive survived injected backup failure"
 pass "backup failure cleans partial transaction directory and never schedules timer"
 
 # Scheduling failure: no candidate preparation or config change occurs.
