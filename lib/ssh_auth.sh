@@ -240,6 +240,67 @@ _anq_atomic_replace() {
   fi
 }
 
+# Accept ordinary in-tree Include layouts (notably Debian/Ubuntu drop-ins),
+# but reject Match blocks, symlinked config trees, and includes escaping /etc/ssh.
+_anq_ssh_config_layout_supported() {
+  local root="${1:-/etc/ssh}" file line rest pattern candidate match canonical rc
+  local -a patterns
+  [[ -d "$root" && ! -L "$root" ]] || {
+    echo "[阻止] SSH 配置目录不存在或为符号链接。" >&2
+    return 1
+  }
+  root="$(readlink -f -- "$root")" || return 1
+
+  if find "$root" -type l -print -quit 2>/dev/null | grep -q .; then
+    echo "[阻止] SSH 配置树中存在符号链接；无法安全确认 Include 实际目标。" >&2
+    return 1
+  fi
+
+  if grep -RIEq '^[[:space:]]*Match[[:space:]]+' "$root" 2>/dev/null; then
+    echo "[阻止] SSH 配置树中存在 Match；当前应用器不自动改写该布局。" >&2
+    return 1
+  else
+    rc=$?
+    [[ "$rc" -eq 1 ]] || {
+      echo "[阻止] 无法完整读取 SSH 配置树。" >&2
+      return 1
+    }
+  fi
+
+  while IFS= read -r -d '' file; do
+    while IFS= read -r line; do
+      line="${line%%#*}"
+      [[ "$line" =~ ^[[:space:]]*Include[[:space:]]+ ]] || continue
+      rest="${line#*Include}"
+      [[ "$rest" != *'"'* && "$rest" != *"'"* ]] || {
+        echo "[阻止] Include 使用引号路径，当前安全扫描器不自动解析。" >&2
+        return 1
+      }
+      read -r -a patterns <<< "$rest"
+      for pattern in "${patterns[@]}"; do
+        if [[ "$pattern" == /* ]]; then
+          candidate="$pattern"
+        else
+          candidate="$root/$pattern"
+        fi
+        [[ "$candidate" == "$root/"* &&
+           ! "$candidate" =~ (^|/)\.\.(/|$) ]] || {
+          echo "[阻止] Include 指向 SSH 配置目录之外或包含路径回退：$pattern" >&2
+          return 1
+        }
+        while IFS= read -r match; do
+          [[ -n "$match" ]] || continue
+          canonical="$(readlink -f -- "$match")" || return 1
+          [[ "$canonical" == "$root/"* ]] || {
+            echo "[阻止] Include 实际目标超出 SSH 配置目录：$match" >&2
+            return 1
+          }
+        done < <(compgen -G "$candidate" || true)
+      done
+    done < <(awk '{line=$0; sub(/[[:space:]]*#.*/, "", line); if (line ~ /^[[:space:]]*Include[[:space:]]+/) print line}' "$file")
+  done < <(find "$root" -type f -print0)
+}
+
 _anq_get_sshd_value() {
   local sshd_bin="$1" user="$2" key="$3"
   "$sshd_bin" -T -C "user=$user,host=localhost,addr=127.0.0.1" 2>/dev/null |
@@ -392,11 +453,10 @@ ssh_apply_root_key_policy() {
     command -v flock >/dev/null 2>&1 || { echo "[错误] 缺少 systemd-run/systemctl/flock；未修改配置。"; return 1; }
   cfg="/etc/ssh/sshd_config"
   [[ -f "$cfg" && ! -L "$cfg" ]] || { echo "[错误] 主配置不存在或为符号链接。"; return 1; }
-  if grep -nE '^[[:space:]]*(Include|Match)[[:space:]]+' "$cfg" 2>/dev/null ||
-     grep -RIEq '^[[:space:]]*Match[[:space:]]+' /etc/ssh/sshd_config.d 2>/dev/null; then
-    echo "[阻止] 检测到 Include/Match；当前应用器不支持该配置布局，本次未修改 SSH。"
+  _anq_ssh_config_layout_supported /etc/ssh || {
+    echo "[阻止] 当前 SSH Include/Match 布局未通过安全检查，本次未修改 SSH。"
     return 1
-  fi
+  }
   echo "请输入仍需使用密码登录的 TDZ/隧道账号用户名。"
   read -r -p "隧道账号用户名: " tunnel_user
   [[ "$tunnel_user" =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || { echo "[错误] 用户名格式无效。"; return 1; }
