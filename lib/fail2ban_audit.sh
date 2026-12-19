@@ -119,6 +119,77 @@ _anq_fail2ban_config_preview() {
   echo "预览不会修改文件、重载服务或推断配置优先级。"
 }
 
+_anq_fail2ban_backup_list() {
+  local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}" f size stamp count=0
+  echo "========== ANQ Fail2ban 配置备份 =========="
+  if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
+    echo "备份目录不是安全的普通目录，拒绝读取：$dir"
+    return 1
+  fi
+  [[ -d "$dir" ]] || { echo "尚无备份目录。"; return 0; }
+  for f in "$dir"/fail2ban-*.tar.gz; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    if [[ -L "$f" || ! -f "$f" ]]; then
+      printf '[跳过] 非普通备份文件：%s\n' "$f"
+      continue
+    fi
+    size="$(wc -c < "$f" 2>/dev/null)" || size="未知"
+    stamp="$(date -r "$f" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '时间未知')"
+    printf '%s | %s bytes | %s\n' "$f" "$size" "$stamp"
+    count=$((count + 1))
+  done
+  [[ "$count" -gt 0 ]] || echo "备份目录中没有可识别的备份文件。"
+}
+
+_anq_fail2ban_backup_create() {
+  local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
+  local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
+  local stamp tmp final confirm
+  echo "========== 创建 Fail2ban 配置备份 =========="
+  if [[ ! -d "$root" || -L "$root" ]]; then
+    echo "配置目录不存在或为符号链接，拒绝备份：$root"
+    return 1
+  fi
+  if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
+    echo "备份目录不是安全的普通目录，拒绝操作：$dir"
+    return 1
+  fi
+  if ! mkdir -p -- "$dir" || ! chmod 700 -- "$dir"; then
+    echo "无法创建或保护备份目录。"
+    return 1
+  fi
+  stamp="$(date '+%Y%m%d-%H%M%S')"
+  final="$dir/fail2ban-$stamp.tar.gz"
+  if [[ -e "$final" || -L "$final" ]]; then
+    echo "同名备份已存在，拒绝覆盖：$final"
+    return 1
+  fi
+  echo "将只归档配置目录：$root"
+  echo "备份位置：$final"
+  echo "归档包含配置文件及其权限/时间信息；不会修改配置或重载服务。"
+  read -r -p "输入 BACKUP FAIL2BAN 确认: " confirm
+  [[ "$confirm" == "BACKUP FAIL2BAN" ]] || {
+    echo "确认内容不匹配，未创建备份。"
+    return 1
+  }
+  tmp="$(mktemp "$dir/.fail2ban-backup.XXXXXX")" || {
+    echo "无法创建临时备份文件。"
+    return 1
+  }
+  if ! tar -czf "$tmp" -C "$(dirname "$root")" "$(basename "$root")"; then
+    rm -f -- "$tmp"
+    echo "归档失败，已清理临时文件。"
+    return 1
+  fi
+  if ! tar -tzf "$tmp" >/dev/null 2>&1 || ! chmod 600 -- "$tmp" || ! mv -- "$tmp" "$final"; then
+    rm -f -- "$tmp"
+    echo "备份验证、权限设置或原子发布失败，未保留不完整备份。"
+    return 1
+  fi
+  echo "备份创建成功：$final"
+  echo "注意：当前仅实现备份与列表；尚未实现恢复。"
+}
+
 _anq_fail2ban_jail_settings() {
   local jail key output rc
   if ! command -v fail2ban-client >/dev/null 2>&1; then
