@@ -6,6 +6,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
 export PATH="$work/bin:$PATH"
+export F2B_CALL_LOG="$work/calls.log"
+export F2B_BANNED_FILE="$work/banned.txt"
+printf "%s\\n" "192.0.2.10" "198.51.100.20" > "$F2B_BANNED_FILE"
 
 cat > "$work/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -28,21 +31,30 @@ Status
 `- Jail list: sshd, nginx-http-auth
 OUT
     elif [[ "$2" == "sshd" ]]; then
-      cat <<'OUT'
-Status for the jail: sshd
-|- Filter
-|  |- Currently failed: 1
-|  `- Total failed: 12
-`- Actions
-   |- Currently banned: 2
-   |- Total banned: 5
-   `- Banned IP list: 192.0.2.10 198.51.100.20
-OUT
+      printf 'Status for the jail: sshd\\n'
+      printf '|- Filter\\n|  |- Currently failed: 1\\n|  `- Total failed: 12\\n`- Actions\\n'
+      printf '   |- Currently banned: '
+      wc -l < "$F2B_BANNED_FILE" | tr -d ' '
+      printf '\\n   `- Banned IP list: '
+      tr '\\n' ' ' < "$F2B_BANNED_FILE"
+      printf '\\n'
     elif [[ "$2" == "nginx-http-auth" ]]; then
       echo "Status for the jail: nginx-http-auth"
     else
       exit 2
     fi
+    ;;
+  set)
+    printf '%s\\n' "$*" >> "$F2B_CALL_LOG"
+    jail="$2"; action="$3"; ip="$4"
+    [[ "$jail" == "sshd" ]] || exit 2
+    if [[ "$action" == "banip" ]]; then
+      grep -Fxq "$ip" "$F2B_BANNED_FILE" || echo "$ip" >> "$F2B_BANNED_FILE"
+    elif [[ "$action" == "unbanip" ]]; then
+      grep -Fxv "$ip" "$F2B_BANNED_FILE" > "$F2B_BANNED_FILE.tmp" || true
+      mv "$F2B_BANNED_FILE.tmp" "$F2B_BANNED_FILE"
+    else exit 2; fi
+    echo "1"
     ;;
   -t) echo "OK: configuration test is successful" ;;
   *) exit 2 ;;
@@ -62,5 +74,26 @@ grep -Fq 'nginx-http-auth jail 详情' <<<"$out" || { echo "FAIL: second jail de
 
 out="$(_anq_fail2ban_config_audit)"
 grep -Fq 'configuration test is successful' <<<"$out" || { echo "FAIL: config test output missing" >&2; exit 1; }
+
+unset SSH_CONNECTION
+out="$(_anq_fail2ban_change_ban banip <<<  "PASS: read-only Fail2ban service, jail, ban statistics and config-test inspection"
+sshd\\n203.0.113.8\\nBAN sshd 203.0.113.8')"
+grep -Fq '状态复查确认操作结果' <<<"$out" || { echo "FAIL: manual ban was not verified" >&2; exit 1; }
+grep -Fq 'set sshd banip 203.0.113.8' "$F2B_CALL_LOG" || { echo "FAIL: ban command not called with validated arguments" >&2; exit 1; }
+
+out="$(_anq_fail2ban_change_ban unbanip <<<  "PASS: read-only Fail2ban service, jail, ban statistics and config-test inspection"
+sshd\\n192.0.2.10\\nUNBAN sshd 192.0.2.10')"
+grep -Fq '状态复查确认操作结果' <<<"$out" || { echo "FAIL: manual unban was not verified" >&2; exit 1; }
+grep -Fq 'set sshd unbanip 192.0.2.10' "$F2B_CALL_LOG" || { echo "FAIL: unban command not called with validated arguments" >&2; exit 1; }
+
+if _anq_fail2ban_change_ban banip <<<  "PASS: read-only Fail2ban service, jail, ban statistics and config-test inspection"
+sshd\\n203.0.113.9\\nwrong'; then
+  echo "FAIL: mismatched confirmation unexpectedly succeeded" >&2; exit 1
+fi
+if SSH_CONNECTION='203.0.113.8 45678 192.0.2.1 22' _anq_fail2ban_change_ban banip <<<  "PASS: read-only Fail2ban service, jail, ban statistics and config-test inspection"
+sshd\\n203.0.113.8\\nBAN sshd 203.0.113.8'; then
+  echo "FAIL: current SSH peer was not protected from manual ban" >&2; exit 1
+fi
+echo "PASS: guarded manual ban/unban require exact confirmation, validate jail/IP, protect current SSH peer and verify results"
 
 echo "PASS: read-only Fail2ban service, jail, ban statistics and config-test inspection"
