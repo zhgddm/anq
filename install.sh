@@ -6,8 +6,8 @@ BIN_DIR="${ANQ_BIN_DIR:-/usr/local/bin}"
 LAUNCHER="$BIN_DIR/anq"
 SOURCE_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 
-if [[ "$EUID" -ne 0 ]]; then
-  echo "请使用 sudo bash install.sh 或 root 执行。" >&2
+if [[ "$EUID" -ne 0 && ( -z "${ANQ_INSTALL_DIR:-}" || -z "${ANQ_BIN_DIR:-}" ) ]]; then
+  echo "安装到系统默认目录需要 root；非 root 仅可指定自有的测试/用户目录。" >&2
   exit 1
 fi
 
