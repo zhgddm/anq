@@ -87,7 +87,11 @@ for i in "${!managed_targets[@]}"; do
     exit 1
   fi
   if [[ -f "$target" ]]; then
-    cp -a -- "$target" "$txn/previous/$i"
+    if ! cp -a -- "$target" "$txn/previous/$i"; then
+      echo "备份现有文件失败，尚未替换任何安装文件：$target" >&2
+      rm -rf -- "$txn"
+      exit 1
+    fi
     existed[$i]=1
   else
     existed[$i]=0
