@@ -220,7 +220,7 @@ if grep -Eq 'root_hash_saved|root_password_changed|usermod[[:space:]]+-p|chpassw
   echo "FAIL: integration test must not change or restore the host root password" >&2
   exit 1
 fi
-grep -Fq 'permitrootlogin prohibit-password' "$ROOT_DIR/tests/integration_debian_ubuntu.sh" || {
+grep -Fiq 'PermitRootLogin prohibit-password' "$ROOT_DIR/tests/integration_debian_ubuntu.sh" || {
   echo "FAIL: isolated sshd root policy assertion missing" >&2
   exit 1
 }
