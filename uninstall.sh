@@ -25,6 +25,7 @@ fi
 # retain the conservative fixed-file allowlist; malformed manifests fail closed.
 MANIFEST="$INSTALL_DIR/.anq-manifest"
 owned_files=()
+declare -a manifest_seen=()
 if [[ -L "$MANIFEST" || ( -e "$MANIFEST" && ! -f "$MANIFEST" ) ]]; then
   echo "ANQ 安装清单不是普通文件或是符号链接，拒绝卸载。" >&2
   exit 1
@@ -36,6 +37,10 @@ if [[ -f "$MANIFEST" ]]; then
       echo "ANQ 安装清单包含非法路径，拒绝卸载：$rel" >&2
       exit 1
     }
+    for seen in "${manifest_seen[@]}"; do
+      [[ "$seen" != "$rel" ]] || { echo "ANQ 安装清单存在重复路径，拒绝卸载：$rel" >&2; exit 1; }
+    done
+    manifest_seen+=("$rel")
     target="$INSTALL_DIR/$rel"
     parent="$(dirname -- "$target")"
     while [[ "$parent" == "$INSTALL_DIR/lib" || "$parent" == "$INSTALL_DIR/lib/"* ]]; do
