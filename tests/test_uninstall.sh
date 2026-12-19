@@ -92,4 +92,29 @@ if printf 'UNINSTALL ANQ\n' | ANQ_INSTALL_DIR="$bad_dir" ANQ_BIN_DIR="$bad_bin" 
   echo "FAIL: uninstaller accepted duplicate manifest entries" >&2; exit 1
 fi
 
+# A deletion failure midway through uninstall must restore files already removed.
+txn_dir="$work/transactional-install"
+txn_bin="$work/transactional-bin"
+txn_mock="$work/transactional-mock"
+mkdir -p "$txn_dir/lib" "$txn_bin" "$txn_mock"
+printf "menu before\n" > "$txn_dir/menu.sh"
+printf "module before\n" > "$txn_dir/lib/plugin.sh"
+printf "launcher before\n" > "$txn_bin/anq"
+printf "menu.sh\nlib/plugin.sh\n" > "$txn_dir/.anq-manifest"
+cat > "$txn_mock/rm" <<'MOCK'
+#!/usr/bin/env bash
+count=0
+[[ -f "$ANQ_RM_COUNT_FILE" ]] && read -r count < "$ANQ_RM_COUNT_FILE"
+count=$((count + 1))
+printf "%s\n" "$count" > "$ANQ_RM_COUNT_FILE"
+[[ "$count" != 2 ]] || exit 77
+exec /bin/rm "$@"
+MOCK
+chmod +x "$txn_mock/rm"
+if printf "UNINSTALL ANQ\n" | PATH="$txn_mock:$PATH" ANQ_RM_COUNT_FILE="$work/rm-count" ANQ_INSTALL_DIR="$txn_dir" ANQ_BIN_DIR="$txn_bin" bash "$ROOT_DIR/uninstall.sh" >/dev/null 2>&1; then
+  echo "FAIL: uninstaller ignored injected deletion failure" >&2; exit 1
+fi
+[[ "$(cat "$txn_dir/menu.sh")" == "menu before" && "$(cat "$txn_dir/lib/plugin.sh")" == "module before" && "$(cat "$txn_bin/anq")" == "launcher before" && -f "$txn_dir/.anq-manifest" ]] || {
+  echo "FAIL: uninstall rollback did not restore all owned files" >&2; exit 1;
+}
 echo "PASS: uninstaller requires exact confirmation, removes only owned files, preserves data, and rejects symlinks"
