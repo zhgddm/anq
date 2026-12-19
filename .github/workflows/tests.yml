@@ -23,6 +23,7 @@ jobs:
           bash -n lib/firewall_audit.sh
           bash -n lib/fail2ban_audit.sh
           bash -n lib/platform.sh
+          bash -n tests/integration_debian_ubuntu.sh
       - name: Static and fault-injection tests
         run: |
           bash tests/test_install.sh
@@ -77,6 +78,7 @@ jobs:
           bash -n install.sh
           bash -n uninstall.sh
           bash -n lib/platform.sh
+          bash -n tests/integration_debian_ubuntu.sh
           bash tests/test_platform.sh
       - name: Installer, firewall and Fail2ban tests
         working-directory: anq
