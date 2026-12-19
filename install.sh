@@ -35,7 +35,7 @@ if [[ -e "$INSTALL_DIR/menu.sh" && ( -L "$INSTALL_DIR/menu.sh" || ! -f "$INSTALL
   echo "现有菜单目标不是普通文件或是符号链接，拒绝覆盖：$INSTALL_DIR/menu.sh" >&2
   exit 1
 fi
-if [[ -e "$LAUNCHER" && ( -L "$LAUNCHER" || ! -f "$LAUNCHER" ) ]]; then
+if [[ -L "$LAUNCHER" || ( -e "$LAUNCHER" && ! -f "$LAUNCHER" ) ]]; then
   echo "现有启动命令不是普通文件或是符号链接，拒绝覆盖：$LAUNCHER" >&2
   exit 1
 fi
