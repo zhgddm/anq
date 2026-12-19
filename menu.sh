@@ -4,6 +4,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/lib/ssh_auth.sh"
 source "$ROOT_DIR/lib/firewall_audit.sh"
 source "$ROOT_DIR/lib/fail2ban_audit.sh"
+source "$ROOT_DIR/lib/platform.sh"
 
 pause() { printf '\n'; read -r -p "按回车返回..." _; }
 
@@ -45,6 +46,7 @@ show_dashboard() {
   echo "1. SSH 密钥登录管理"
   echo "2. SSH 防爆破管理"
   echo "3. 防火墙管理"
+  echo "4. 系统环境与依赖检查（只读）"
   echo "0. 退出"
 }
 
@@ -150,6 +152,7 @@ while true; do
     1) ssh_menu ;;
     2) fail2ban_menu ;;
     3) firewall_menu ;;
+    4) _anq_platform_audit; pause ;;
     0|q|Q) exit 0 ;;
     *) echo "无效选项"; sleep 1 ;;
   esac
