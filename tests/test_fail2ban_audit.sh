@@ -301,3 +301,11 @@ grep -Fq '========== nginx-http-auth 参数（只读） ==========' <<<"$out" ||
 [[ "$(grep -c '^bantime：$' <<<"$out")" -eq 2 ]] || { echo "FAIL: blank selection did not query each jail independently" >&2; exit 1; }
 [[ "$out" != *'\\n'* ]] || { echo "FAIL: jail settings output contains literal \\n sequences" >&2; exit 1; }
 echo "PASS: blank selection enumerates each jail and prints real line breaks"
+
+
+# Read-only runtime diagnostics should enumerate loaded jails and expose their counters.
+out="$(_anq_fail2ban_diagnostics)"
+grep -Fq '当前加载 jail 数量：2' <<<"$out" || { echo "FAIL: diagnostics did not count loaded jails: $out" >&2; exit 1; }
+grep -Fq 'Currently failed: 1' <<<"$out" || { echo "FAIL: diagnostics omitted jail counters: $out" >&2; exit 1; }
+grep -Fq '本功能只读' <<<"$out" || { echo "FAIL: diagnostics omitted read-only boundary" >&2; exit 1; }
+echo "PASS: read-only Fail2ban diagnostics report service, loaded jails and jail counters"
