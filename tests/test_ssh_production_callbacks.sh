@@ -79,7 +79,10 @@ exit 0
 SH
 cat > "$work/bin/mv" <<'SH'
 #!/usr/bin/env bash
-if [[ "${ANQ_TEST_FAIL:-}" == install ]]; then exit 91; fi
+last=""
+for arg in "$@"; do last="$arg"; done
+# Inject failure only for the live sshd_config replacement, never state-file writes.
+if [[ "${ANQ_TEST_FAIL:-}" == install && "$last" == "${ANQ_CFG:-}" ]]; then exit 91; fi
 exec /bin/mv "$@"
 SH
 cat > "$work/bin/install" <<'SH'
