@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+src="$work/source"
+mkdir -p "$src/lib"
+cp "$ROOT_DIR/install.sh" "$src/install.sh"
+printf '#!/usr/bin/env bash\necho test menu\n' > "$src/menu.sh"
+printf '# test module\n' > "$src/lib/test.sh"
+chmod 0755 "$src/install.sh" "$src/menu.sh"
+
+ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/install.sh" >/dev/null
+[[ -f "$work/opt/anq/menu.sh" && -f "$work/opt/anq/lib/test.sh" ]] || { echo "FAIL: installer omitted application files" >&2; exit 1; }
+[[ -x "$work/usr/local/bin/anq" ]] || { echo "FAIL: launcher missing or not executable" >&2; exit 1; }
+grep -Fq "$work/opt/anq/menu.sh" "$work/usr/local/bin/anq" || { echo "FAIL: launcher points to wrong install directory" >&2; exit 1; }
+
+printf '# updated module\n' > "$src/lib/test.sh"
+ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/install.sh" >/dev/null
+grep -Fq 'updated module' "$work/opt/anq/lib/test.sh" || { echo "FAIL: repeat install did not update module" >&2; exit 1; }
+
+mkdir -p "$work/unsafe-target"
+ln -s "$work/unsafe-target" "$work/linked-install"
+if ANQ_INSTALL_DIR="$work/linked-install" ANQ_BIN_DIR="$work/usr/local/bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted symlink install target" >&2; exit 1
+fi
+
+mkdir -p "$work/linked-bin"
+ln -s "$work/unsafe-target/payload" "$work/linked-bin/anq"
+if ANQ_INSTALL_DIR="$work/opt/anq" ANQ_BIN_DIR="$work/linked-bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted symlink launcher" >&2; exit 1
+fi
+[[ ! -e "$work/unsafe-target/payload" ]] || { echo "FAIL: symlink launcher target was modified" >&2; exit 1; }
+
+echo "PASS: installer deploys and updates in isolated paths, and rejects symlink destinations/launchers"
