@@ -133,6 +133,7 @@ reset_fixture() {
   : > "$ANQ_TEST_LOG"
   ANQ_TXN_DIR="$work/txn"
   ANQ_ARCHIVE="$ANQ_TXN_DIR/etc-ssh.tar.gz"
+  export ANQ_ARCHIVE ANQ_TEST_FAIL_CHMOD
   ANQ_STATE="$ANQ_TXN_DIR/state"
   ANQ_LOCK="$ANQ_TXN_DIR/lock"
   ANQ_UNIT="anq-test-$RANDOM"
@@ -234,7 +235,7 @@ pass "backup failure cleans partial transaction directory and never schedules ti
 
 # Archive permission failure: clean up only the transaction directory created by this attempt.
 reset_fixture
-ANQ_TEST_FAIL_CHMOD=archive
+export ANQ_TEST_FAIL_CHMOD=archive
 if run_transaction; then fail "injected archive chmod failure unexpectedly succeeded"; fi
 [[ ! -e "$ANQ_TXN_DIR" ]] || fail "transaction directory survived archive chmod failure"
 [[ "$(cat "$ANQ_CFG")" == 'Port 22' ]] || fail "archive chmod failure changed live config"
