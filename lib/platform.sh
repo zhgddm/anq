@@ -31,13 +31,17 @@ _anq_platform_support_status() {
 }
 
 _anq_platform_command_status() {
-  local label="$1" command_name="$2" required="$3"
+  local label="$1" command_name="$2" required="$3" package="${4:-}"
   if command -v "$command_name" >/dev/null 2>&1; then
-    printf '[已安装] %s (%s)\n' "$label" "$command_name"
+    printf '[已安装] %s (%s)\\n' "$label" "$command_name"
   elif [[ "$required" == yes ]]; then
-    printf '[缺失-核心] %s (%s)\n' "$label" "$command_name"
+    printf '[缺失-核心] %s (%s)' "$label" "$command_name"
+    [[ -z "$package" ]] || printf '；Debian/Ubuntu 软件包：%s' "$package"
+    printf '\\n'
   else
-    printf '[缺失-可选] %s (%s)\n' "$label" "$command_name"
+    printf '[缺失-可选] %s (%s)' "$label" "$command_name"
+    [[ -z "$package" ]] || printf '；Debian/Ubuntu 软件包：%s' "$package"
+    printf '\\n'
   fi
 }
 
@@ -62,7 +66,17 @@ _anq_platform_audit() {
   init_name="$(ps -p 1 -o comm= 2>/dev/null | tr -d ' ' || true)"
   printf 'PID 1：%s\n' "${init_name:-unknown}"
   if [[ "$init_name" == systemd ]] && command -v systemctl >/dev/null 2>&1; then
-    printf 'systemd：%s\n' "$(systemctl is-system-running 2>/dev/null || echo unavailable)"
+    printf 'systemd：%s\\n' "$(systemctl is-system-running 2>/dev/null || echo unavailable)"
+    if command -v systemd-run >/dev/null 2>&1; then
+      echo 'systemd-run：已安装（自动回滚调度仍需实际运行环境验证）'
+    else
+      echo 'systemd-run：缺失（SSH 自动回滚功能不可用）'
+    fi
+    if systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null; then
+      echo 'SSH 服务：active'
+    else
+      echo 'SSH 服务：未确认 active'
+    fi
   else
     echo 'systemd：不可用或未作为 PID 1（SSH 自动回滚功能不可用）'
   fi
