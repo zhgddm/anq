@@ -320,7 +320,7 @@ _anq_fail2ban_restore_recover() (
 
 
 _anq_fail2ban_reload() (
-  local root="\${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}" status jail_list confirm file lock_fd output after
+  local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}" dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}" status jail_list confirm file lock_fd output after reload_rc
   local -a config_files=()
   echo "========== Fail2ban 受控重载 =========="
   _anq_f2b_require_root || { echo "重载必须由 root 执行。"; return 1; }
@@ -334,7 +334,7 @@ _anq_fail2ban_reload() (
     echo "无法解析当前运行 jail 列表，拒绝重载。"
     return 1
   }
-  echo "当前运行中的 jail：\${jail_list:-（空）}"
+  echo "当前运行中的 jail：${jail_list:-（空）}"
   echo "磁盘覆盖配置文件（不代表完整生效配置）："
   shopt -s nullglob
   for file in "$root"/fail2ban.local "$root"/jail.local "$root"/fail2ban.d/*.conf "$root"/jail.d/*.conf; do
@@ -342,10 +342,10 @@ _anq_fail2ban_reload() (
     config_files+=("$file")
   done
   shopt -u nullglob
-  if (("\${#config_files[@]}" == 0)); then
+  if (("${#config_files[@]}" == 0)); then
     echo "  未发现常见 local/drop-in 覆盖文件。"
   else
-    for file in "\${config_files[@]}"; do
+    for file in "${config_files[@]}"; do
       if command -v sha256sum >/dev/null 2>&1; then
         sha256sum -- "$file"
       else
