@@ -198,5 +198,9 @@ fi
 [[ "$(cat "$manifest_install/lib/current.sh")" == "keep current" ]] || {
   echo "FAIL: invalid manifest changed existing files" >&2; exit 1;
 }
+printf 'menu.sh\nmenu.sh\n' > "$manifest_install/.anq-manifest"
+if ANQ_INSTALL_DIR="$manifest_install" ANQ_BIN_DIR="$manifest_bin" bash "$manifest_src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer accepted duplicate manifest entries" >&2; exit 1
+fi
 
 echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
