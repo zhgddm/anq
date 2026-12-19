@@ -84,6 +84,15 @@ if [[ -f "$MANIFEST" ]]; then
       exit 1
     }
     target="$INSTALL_DIR/$rel"
+    parent="$(dirname -- "$target")"
+    while [[ "$parent" == "$INSTALL_DIR/lib" || "$parent" == "$INSTALL_DIR/lib/"* ]]; do
+      if [[ -L "$parent" || ( -e "$parent" && ! -d "$parent" ) ]]; then
+        echo "清单登记文件的父目录不安全，拒绝升级：$parent" >&2
+        exit 1
+      fi
+      [[ "$parent" == "$INSTALL_DIR/lib" ]] && break
+      parent="$(dirname -- "$parent")"
+    done
     if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
       echo "清单登记的旧文件不是普通文件，拒绝升级：$target" >&2
       exit 1
