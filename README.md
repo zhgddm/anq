@@ -22,7 +22,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - SSH 配置布局检查：支持配置树内的普通 Include/drop-in（包括 Debian/Ubuntu 常见的 sshd_config.d）；发现 Match、配置树符号链接、引号形式 Include 或指向 /etc/ssh 之外的 Include 时 fail closed，不自动应用策略。
 - 公钥导入会拒绝 authorized_keys 符号链接/非普通文件，使用同目录临时文件与原子替换，避免覆盖硬链接指向的其他文件；原文件先备份。
 - 防火墙只读审计：查看 IPv4/IPv6 iptables 过滤链策略与端口/NAT 规则、nftables base chain/hook/policy 与 NAT 规则、本机 TCP/UDP 监听套接字；提供同协议同端口多监听提示，但不把多条记录直接判定为冲突；命令设有超时保护，不执行规则变更。
-- Fail2ban 审计与受控操作：检测服务与客户端响应，读取已加载 jail、各 jail 失败/封禁统计及封禁 IP，并执行 fail2ban-client -t 配置语法检查；新增运行时只读读取 jail 的 bantime、findtime、maxretry、ignoreip 参数，并预览 jail.local、fail2ban.local 与 jail.d/fail2ban.d 覆盖文件（跳过符号链接、非普通文件及超过 256 KiB 的文件；单文件最多显示 300 行）；预览不代表合并后的最终生效配置，也不修改文件或重载服务；手动封禁/解封要求 jail 已加载、IP 格式有效、状态符合预期，并输入包含 jail 与 IP 的完整确认语句；封禁时会阻止封禁 SSH_CONNECTION 中识别到的当前 SSH 来源 IP，操作后复查 jail 状态。不会启停服务或修改 Fail2ban 配置。
+- Fail2ban 审计与受控操作：检测服务与客户端响应，读取已加载 jail、各 jail 失败/封禁统计及封禁 IP，并执行 fail2ban-client -t 配置语法检查；新增运行时只读读取 jail 的 bantime、findtime、maxretry、ignoreip 参数，并预览 jail.local、fail2ban.local 与 jail.d/fail2ban.d 覆盖文件（跳过符号链接、非普通文件及超过 256 KiB 的文件；单文件最多显示 300 行）；支持对整个 /etc/fail2ban 配置目录创建 gzip 归档备份（需输入 BACKUP FAIL2BAN，备份目录 0700、归档文件 0600、临时文件验证后原子发布）及只读列出备份；预览和备份不会修改配置或重载服务；手动封禁/解封要求 jail 已加载、IP 格式有效、状态符合预期，并输入包含 jail 与 IP 的完整确认语句；封禁时会阻止封禁 SSH_CONNECTION 中识别到的当前 SSH 来源 IP，操作后复查 jail 状态。不会启停服务或修改 Fail2ban 配置。
 - 防火墙与 Fail2ban 菜单目前只读，不会自动启停或改规则。
 
 限制：
@@ -30,7 +30,7 @@ ANQ 是独立的 Debian / Ubuntu 主机安全管理工具，不依赖 TDZ、SSS�
 - 公钥条目存在不等于密钥登录已验证成功。
 - root 策略应用前必须指定真实隧道账号；若该账号密码认证不是 yes，程序会拒绝修改。
 - 自动回滚依赖 systemd/systemd-run；不支持时拒绝应用。
-- 目前尚未实现防火墙规则编辑、端口/转发冲突的自动判定、Fail2ban jail/动作配置管理和完整跨版本 CI。Fail2ban 配置检查仅调用 fail2ban-client -t，不会自动修复配置；本地覆盖配置预览只显示常见 local/drop-in 文件，不解析配置优先级、不推断最终生效值；jail 参数查看通过 fail2ban-client get 读取运行时值，个别版本或 jail 不支持的项目会显示读取失败/不可用，不推断配置文件优先级。手动封禁/解封依赖 SSH_CONNECTION 环境变量识别当前连接来源；若该变量不可用，无法提供当前 SSH 来源 IP 的防误封保护，操作前必须自行核对管理 IP。当前防火墙审计只展示本机可见规则与监听，不会判断云厂商安全组或上游 NAT。
+- 目前尚未实现防火墙规则编辑、端口/转发冲突的自动判定、Fail2ban jail/动作配置编辑与备份恢复。Fail2ban 目前仅支持创建和列出配置备份，尚无恢复入口；Fail2ban 配置检查仅调用 fail2ban-client -t，不会自动修复配置；本地覆盖配置预览只显示常见 local/drop-in 文件，不解析配置优先级、不推断最终生效值；jail 参数查看通过 fail2ban-client get 读取运行时值，个别版本或 jail 不支持的项目会显示读取失败/不可用，不推断配置文件优先级。手动封禁/解封依赖 SSH_CONNECTION 环境变量识别当前连接来源；若该变量不可用，无法提供当前 SSH 来源 IP 的防误封保护，操作前必须自行核对管理 IP。当前防火墙审计只展示本机可见规则与监听，不会判断云厂商安全组或上游 NAT。
 
 ## 隔离集成测试
 
