@@ -52,4 +52,40 @@ if ANQ_INSTALL_DIR="$work/another/anq" ANQ_BIN_DIR="$work/another/bin" bash "$sr
   echo "FAIL: installer accepted symlink in source lib" >&2; exit 1
 fi
 
-echo "PASS: installer deploys and updates in isolated paths, and rejects symlink destinations/launchers"
+
+# Inject a publication failure after the menu was replaced; all prior files must be restored.
+rollback_install="$work/rollback/opt/anq"
+rollback_bin="$work/rollback/bin"
+mock_bin="$work/rollback/mock-bin"
+mkdir -p "$rollback_install/lib" "$rollback_bin" "$mock_bin"
+printf 'old menu\n' > "$rollback_install/menu.sh"
+printf 'old module\n' > "$rollback_install/lib/test.sh"
+printf 'old launcher\n' > "$rollback_bin/anq"
+cat > "$mock_bin/mv" <<'MOCK'
+#!/usr/bin/env bash
+count_file="$ANQ_MV_COUNT_FILE"
+count=0
+[[ -f "$count_file" ]] && read -r count < "$count_file"
+count=$((count + 1))
+printf '%s\n' "$count" > "$count_file"
+if [[ "$count" == 2 && ! -e "$ANQ_MV_FAILED_FILE" ]]; then
+  : > "$ANQ_MV_FAILED_FILE"
+  exit 73
+fi
+exec /bin/mv "$@"
+MOCK
+chmod +x "$mock_bin/mv"
+count_file="$work/rollback/mv-count"
+failed_file="$work/rollback/mv-failed"
+if PATH="$mock_bin:$PATH" ANQ_MV_COUNT_FILE="$count_file" ANQ_MV_FAILED_FILE="$failed_file" \
+  ANQ_INSTALL_DIR="$rollback_install" ANQ_BIN_DIR="$rollback_bin" bash "$src/install.sh" >/dev/null 2>&1; then
+  echo "FAIL: installer ignored injected publication failure" >&2; exit 1
+fi
+[[ "$(cat "$rollback_install/menu.sh")" == "old menu" ]] || { echo "FAIL: menu was not rolled back" >&2; exit 1; }
+[[ "$(cat "$rollback_install/lib/test.sh")" == "old module" ]] || { echo "FAIL: module was not rolled back" >&2; exit 1; }
+[[ "$(cat "$rollback_bin/anq")" == "old launcher" ]] || { echo "FAIL: launcher was not preserved" >&2; exit 1; }
+if find "$rollback_install" -maxdepth 1 -name '.anq-install.*' -print -quit | grep -q .; then
+  echo "FAIL: successful rollback left a transaction directory" >&2; exit 1
+fi
+
+echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
