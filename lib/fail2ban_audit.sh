@@ -255,6 +255,203 @@ _anq_fail2ban_backup_preview() {
   echo "此功能目前只做安全检查和覆盖范围预览，不会写入配置或重载服务。"
 }
 
+_anq_f2b_require_root() {
+  [[ "${EUID:-$(id -u)}" -eq 0 ]]
+}
+
+_anq_fail2ban_backup_restore() {
+  local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
+  local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
+  local expected_root choice archive txn stage previous local_archive
+  local entry rel src target parent tmp mode uid gid confirm
+  local count=0 failed=0
+  local -a restore_files=() applied=() created_dirs=()
+  echo "========== Fail2ban 配置恢复 =========="
+  _anq_f2b_require_root || {
+    echo "恢复配置必须由 root 执行。"
+    return 1
+  }
+  command -v fail2ban-client >/dev/null 2>&1 || {
+    echo "未找到 fail2ban-client，拒绝恢复。"
+    return 1
+  }
+  [[ -d "$root" && ! -L "$root" && -d "$dir" && ! -L "$dir" ]] || {
+    echo "配置目录或备份目录不存在/不安全，拒绝恢复。"
+    return 1
+  }
+  expected_root="$(basename "$root")"
+  echo "可用备份："
+  for archive in "$dir"/fail2ban-*.tar.gz; do
+    [[ -f "$archive" && ! -L "$archive" ]] || continue
+    printf '  %s\n' "$(basename "$archive")"
+  done
+  read -r -p "输入备份文件名: " choice
+  [[ "$choice" =~ ^fail2ban-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] || {
+    echo "备份文件名格式不正确。"
+    return 1
+  }
+  archive="$dir/$choice"
+  [[ -f "$archive" && ! -L "$archive" ]] || {
+    echo "备份不存在或不是普通文件。"
+    return 1
+  }
+  txn="$(mktemp -d "$dir/.restore.XXXXXX")" || return 1
+  chmod 700 "$txn" || { rm -rf -- "$txn"; return 1; }
+  stage="$txn/extracted"
+  previous="$txn/previous"
+  local_archive="$txn/archive.tar.gz"
+  mkdir -m 700 "$stage" "$previous" || { rm -rf -- "$txn"; return 1; }
+  if ! cp -- "$archive" "$local_archive" || ! chmod 600 "$local_archive"; then
+    rm -rf -- "$txn"
+    echo "无法安全暂存备份文件。"
+    return 1
+  fi
+  if ! _anq_f2b_backup_validate_archive "$local_archive" "$expected_root"; then
+    rm -rf -- "$txn"
+    return 1
+  fi
+  if ! tar --no-same-owner --no-same-permissions -xzf "$local_archive" -C "$stage"; then
+    rm -rf -- "$txn"
+    echo "无法解压到隔离暂存目录。"
+    return 1
+  fi
+  while IFS= read -r entry; do
+    _anq_f2b_backup_is_override "$entry" "$expected_root" || continue
+    rel="${entry#"$expected_root"/}"
+    [[ "$rel" =~ ^(fail2ban\.local|jail\.local|fail2ban\.d/[A-Za-z0-9_.-]+\.conf|jail\.d/[A-Za-z0-9_.-]+\.conf)$ ]] || {
+      echo "覆盖文件名包含不支持的字符，拒绝恢复：$entry"
+      rm -rf -- "$txn"
+      return 1
+    }
+    src="$stage/$expected_root/$rel"
+    [[ -f "$src" && ! -L "$src" ]] || {
+      echo "暂存文件不是普通文件，拒绝恢复：$entry"
+      rm -rf -- "$txn"
+      return 1
+    }
+    target="$root/$rel"
+    parent="$(dirname "$target")"
+    if [[ -e "$parent" || -L "$parent" ]]; then
+      [[ -d "$parent" && ! -L "$parent" ]] || {
+        echo "目标目录不是普通目录，拒绝恢复：$parent"
+        rm -rf -- "$txn"
+        return 1
+      }
+    fi
+    if [[ -e "$target" || -L "$target" ]]; then
+      [[ -f "$target" && ! -L "$target" ]] || {
+        echo "目标文件不是普通文件，拒绝覆盖：$target"
+        rm -rf -- "$txn"
+        return 1
+      }
+    fi
+    restore_files+=("$rel")
+  done < <(tar -tzf "$local_archive")
+  [[ "${#restore_files[@]}" -gt 0 ]] || {
+    echo "备份中没有符合恢复范围的覆盖文件。"
+    rm -rf -- "$txn"
+    return 1
+  }
+  echo "恢复文件清单（不会删除备份中不存在的现有配置）："
+  for rel in "${restore_files[@]}"; do
+    target="$root/$rel"
+    if [[ -e "$target" ]]; then
+      printf '  [覆盖现有] %s\n' "$target"
+    else
+      printf '  [新建] %s\n' "$target"
+    fi
+  done
+  echo "恢复前当前文件会暂存到：$txn/previous"
+  echo "恢复后将执行 fail2ban-client -t；失败时自动回滚。"
+  read -r -p "输入 RESTORE FAIL2BAN 确认恢复: " confirm
+  [[ "$confirm" == "RESTORE FAIL2BAN" ]] || {
+    echo "确认内容不匹配，未修改配置。"
+    rm -rf -- "$txn"
+    return 1
+  }
+  for rel in "${restore_files[@]}"; do
+    target="$root/$rel"
+    if [[ -f "$target" && ! -L "$target" ]]; then
+      mkdir -p -- "$previous/$(dirname "$rel")" || {
+        echo "无法准备当前配置备份目录，未修改配置。"
+        rm -rf -- "$txn"
+        return 1
+      }
+      cp -a -- "$target" "$previous/$rel" || {
+        echo "当前配置备份失败，未修改任何配置。"
+        rm -rf -- "$txn"
+        return 1
+      }
+    fi
+  done
+  for rel in "${restore_files[@]}"; do
+    parent="$root/$(dirname "$rel")"
+    if [[ ! -d "$parent" ]]; then
+      mkdir -m 0755 -- "$parent" || { failed=1; break; }
+      created_dirs+=("$parent")
+    fi
+  done
+  if [[ "$failed" -eq 0 ]]; then
+    for rel in "${restore_files[@]}"; do
+      src="$stage/$expected_root/$rel"
+      target="$root/$rel"
+      parent="$(dirname "$target")"
+      tmp="$(mktemp "$parent/.anq-restore.XXXXXX")" || { failed=1; break; }
+      if [[ -f "$target" && ! -L "$target" ]]; then
+        mode="$(stat -c '%a' "$target")"
+        uid="$(stat -c '%u' "$target")"
+        gid="$(stat -c '%g' "$target")"
+      else
+        mode=640; uid=0; gid=0
+      fi
+      if ! install -o "$uid" -g "$gid" -m "$mode" -- "$src" "$tmp" ||
+         ! mv -fT -- "$tmp" "$target"; then
+        rm -f -- "$tmp"
+        failed=1
+        break
+      fi
+      applied+=("$rel")
+    done
+  fi
+  if [[ "$failed" -eq 0 ]] && ! _anq_f2b_run 15 fail2ban-client -t; then
+    echo "Fail2ban 配置语法检查失败，开始自动回滚。"
+    failed=1
+  fi
+  if [[ "$failed" -ne 0 ]]; then
+    for rel in "${applied[@]}"; do
+      target="$root/$rel"
+      if [[ -f "$previous/$rel" && ! -L "$previous/$rel" ]]; then
+        tmp="$(mktemp "$(dirname "$target")/.anq-rollback.XXXXXX")" || {
+          echo "严重：无法创建回滚临时文件：$target"
+          continue
+        }
+        if cp -a -- "$previous/$rel" "$tmp" && mv -fT -- "$tmp" "$target"; then
+          :
+        else
+          rm -f -- "$tmp"
+          echo "严重：回滚失败：$target"
+        fi
+      else
+        rm -f -- "$target" || echo "严重：无法删除本次新建文件：$target"
+      fi
+    done
+    for ((count=${#created_dirs[@]}-1; count>=0; count--)); do
+      rmdir -- "${created_dirs[$count]}" 2>/dev/null || true
+    done
+    if _anq_f2b_run 15 fail2ban-client -t; then
+      echo "回滚后配置语法检查通过。"
+    else
+      echo "严重：回滚后配置语法检查仍失败，请立即人工检查。"
+    fi
+    rm -rf -- "$txn"
+    return 1
+  fi
+  rm -rf -- "$txn"
+  echo "配置恢复成功，fail2ban-client -t 检查通过。"
+  echo "Fail2ban 服务未重启；当前运行中的配置不会因此自动切换。"
+}
+
+
 _anq_fail2ban_backup_create() {
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
