@@ -247,17 +247,23 @@ _anq_get_sshd_value() {
 }
 
 _anq_prod_backup() {
-  [[ ! -e "$ANQ_TXN_DIR" && ! -L "$ANQ_TXN_DIR" ]] || {
-    echo "[事务] 事务目录已存在，拒绝复用。" >&2
+  local txn_parent="${ANQ_TXN_DIR%/*}"
+  [[ "$txn_parent" != "$ANQ_TXN_DIR" ]] || {
+    echo "[事务] 备份目录路径无效。" >&2
     return 1
   }
+  [[ ! -L /opt && ! -L /opt/anq && ! -L "$txn_parent" &&
+     ( ! -e "$txn_parent" || -d "$txn_parent" ) ]] || {
+    echo "[事务] 备份父目录是符号链接或非目录，拒绝继续。" >&2
+    return 1
+  }
+  install -d -o root -g root -m 0700 "$txn_parent" || return 1
+  chown root:root "$txn_parent" && chmod 0700 "$txn_parent" || return 1
 
-  # This path was absent immediately before creation. If any backup step
-  # fails, remove only this transaction directory so a partial archive
-  # cannot block a later attempt. No SSH config has been touched yet.
-  if ! install -d -o root -g root -m 0700 "$ANQ_TXN_DIR"; then
-    rm -rf -- "$ANQ_TXN_DIR"
-    echo "[事务] 无法创建备份目录。" >&2
+  # mkdir is exclusive: never remove a directory another process created
+  # after our initial check. Only clean up after this call created it.
+  if ! mkdir -m 0700 -- "$ANQ_TXN_DIR"; then
+    echo "[事务] 事务目录已存在或无法创建，拒绝复用。" >&2
     return 1
   fi
   if ! tar -czf "$ANQ_ARCHIVE" -C / etc/ssh; then
