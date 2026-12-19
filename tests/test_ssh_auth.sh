@@ -25,6 +25,18 @@ if grep -Eq '^[[:space:]]*PasswordAuthentication[[:space:]]+no([[:space:]]|$)' "
   echo "FAIL: global PasswordAuthentication no found" >&2
   exit 1
 fi
+grep -Fq '[[ -L "$auth" || ( -e "$auth" && ! -f "$auth" ) ]]' "$LIB" || {
+  echo "FAIL: authorized_keys symlink/non-regular-file rejection missing" >&2
+  exit 1
+}
+grep -Fq 'mktemp "$sshdir/.authorized_keys.anq.XXXXXX"' "$LIB" || {
+  echo "FAIL: key import must prepare a same-directory temporary file" >&2
+  exit 1
+}
+grep -Fq 'mv -f -- "$new_auth" "$auth"' "$LIB" || {
+  echo "FAIL: key import must atomically replace authorized_keys" >&2
+  exit 1
+}
 grep -Fq 'PermitRootLogin prohibit-password' "$LIB" || {
   echo "FAIL: root-only key policy directive missing" >&2
   exit 1
