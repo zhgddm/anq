@@ -194,10 +194,29 @@ _anq_get_sshd_value() {
 }
 
 _anq_prod_backup() {
-  [[ ! -e "$ANQ_TXN_DIR" ]] || { echo "[事务] 事务目录已存在，拒绝复用。" >&2; return 1; }
-  install -d -o root -g root -m 0700 "$ANQ_TXN_DIR" || return 1
-  tar -czf "$ANQ_ARCHIVE" -C / etc/ssh || return 1
-  chmod 0600 "$ANQ_ARCHIVE"
+  [[ ! -e "$ANQ_TXN_DIR" && ! -L "$ANQ_TXN_DIR" ]] || {
+    echo "[事务] 事务目录已存在，拒绝复用。" >&2
+    return 1
+  }
+
+  # This path was absent immediately before creation. If any backup step
+  # fails, remove only this transaction directory so a partial archive
+  # cannot block a later attempt. No SSH config has been touched yet.
+  if ! install -d -o root -g root -m 0700 "$ANQ_TXN_DIR"; then
+    rm -rf -- "$ANQ_TXN_DIR"
+    echo "[事务] 无法创建备份目录。" >&2
+    return 1
+  fi
+  if ! tar -czf "$ANQ_ARCHIVE" -C / etc/ssh; then
+    rm -rf -- "$ANQ_TXN_DIR"
+    echo "[事务] SSH 配置备份失败，已清理本次不完整事务目录。" >&2
+    return 1
+  fi
+  if ! chmod 0600 "$ANQ_ARCHIVE"; then
+    rm -rf -- "$ANQ_TXN_DIR"
+    echo "[事务] 无法设置备份文件权限，已清理本次事务目录。" >&2
+    return 1
+  fi
 }
 _anq_prod_schedule() {
   local rollback_script="$ANQ_TXN_DIR/rollback.sh"
