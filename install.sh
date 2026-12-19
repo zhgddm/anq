@@ -16,7 +16,6 @@ if [[ ! -d "$SOURCE_DIR/lib" || -L "$SOURCE_DIR/lib" ||
   echo "安装源不完整或包含不安全的符号链接：缺少普通 lib/ 或 menu.sh。" >&2
   exit 1
 fi
-
 if [[ -L "$INSTALL_DIR" || ( -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ) ]]; then
   echo "安装目标不是安全的普通目录，拒绝继续：$INSTALL_DIR" >&2
   exit 1
@@ -44,35 +43,106 @@ if find "$SOURCE_DIR/lib" -type l -print -quit | grep -q .; then
   echo "安装源 lib/ 中包含符号链接，拒绝继续。" >&2
   exit 1
 fi
+
+declare -a source_files=()
+declare -a target_files=()
 while IFS= read -r -d '' file; do
   [[ -f "$file" && ! -L "$file" ]] || {
     echo "安装源包含非普通文件，拒绝继续：$file" >&2
     exit 1
   }
-done < <(find "$SOURCE_DIR/lib" -type f -print0)
-while IFS= read -r -d '' file; do
   rel="${file#"$SOURCE_DIR"/}"
   target="$INSTALL_DIR/$rel"
   if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
     echo "现有模块目标不是普通文件或是符号链接，拒绝覆盖：$target" >&2
     exit 1
   fi
+  source_files+=("$file")
+  target_files+=("$target")
 done < <(find "$SOURCE_DIR/lib" -type f -print0)
 
+# Pre-create required directories only after all source/destination validation.
 install -d -m 0755 "$INSTALL_DIR" "$INSTALL_DIR/lib" "$INSTALL_DIR/logs" "$INSTALL_DIR/backups" "$BIN_DIR"
-install -m 0755 "$SOURCE_DIR/menu.sh" "$INSTALL_DIR/menu.sh"
-while IFS= read -r -d '' file; do
-  rel="${file#"$SOURCE_DIR"/}"
-  install -D -m 0644 "$file" "$INSTALL_DIR/$rel"
-done < <(find "$SOURCE_DIR/lib" -type f -print0)
+txn="$(mktemp -d "$INSTALL_DIR/.anq-install.XXXXXX")"
+chmod 0700 "$txn"
+mkdir -m 0700 "$txn/previous"
+declare -a managed_targets=("$INSTALL_DIR/menu.sh" "${target_files[@]}" "$LAUNCHER")
+declare -a existed=()
 
-tmp="$(mktemp "$BIN_DIR/.anq.XXXXXX")"
-cleanup() { [[ -n "${tmp:-}" ]] && rm -f -- "$tmp" || true; }
-trap cleanup EXIT
-printf '#!/usr/bin/env bash\nexec /bin/bash %q "\$@"\n' "$INSTALL_DIR/menu.sh" > "$tmp"
-chmod 0755 "$tmp"
-mv -fT -- "$tmp" "$LAUNCHER"
-tmp=""
+# Snapshot every destination before the first live replacement.
+for i in "${!managed_targets[@]}"; do
+  target="${managed_targets[$i]}"
+  if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
+    echo "目标在安装期间变为不安全对象，拒绝继续：$target" >&2
+    rm -rf -- "$txn"
+    exit 1
+  fi
+  if [[ -f "$target" ]]; then
+    cp -a -- "$target" "$txn/previous/$i"
+    existed[$i]=1
+  else
+    existed[$i]=0
+  fi
+done
+
+committing=0
+rollback_install() {
+  local rc=$? i target tmp
+  trap - EXIT
+  if [[ "$committing" == 1 ]]; then
+    echo "安装未完成，正在恢复原有文件..." >&2
+    for ((i=${#managed_targets[@]}-1; i>=0; i--)); do
+      target="${managed_targets[$i]}"
+      if [[ "${existed[$i]}" == 1 ]]; then
+        tmp="$(mktemp "$(dirname -- "$target")/.anq-restore.XXXXXX")" || {
+          echo "无法创建回滚临时文件：$target" >&2; continue;
+        }
+        if cp -a -- "$txn/previous/$i" "$tmp" && mv -fT -- "$tmp" "$target"; then
+          :
+        else
+          rm -f -- "$tmp"
+          echo "回滚失败，原文件快照保留在：$txn/previous/$i" >&2
+        fi
+      else
+        rm -f -- "$target" || echo "无法删除本次新建文件：$target" >&2
+      fi
+    done
+  fi
+  rm -rf -- "$txn"
+  exit "$rc"
+}
+trap rollback_install EXIT
+
+# Prepare complete new payload away from live paths.
+mkdir -p "$txn/payload/lib"
+install -m 0755 "$SOURCE_DIR/menu.sh" "$txn/payload/menu.sh"
+for i in "${!source_files[@]}"; do
+  rel="${source_files[$i]#"$SOURCE_DIR"/lib/}"
+  install -D -m 0644 "${source_files[$i]}" "$txn/payload/lib/$rel"
+done
+printf '#!/usr/bin/env bash\nexec /bin/bash %q "\$@"\n' "$INSTALL_DIR/menu.sh" > "$txn/payload/anq"
+chmod 0755 "$txn/payload/anq"
+
+# All snapshots and payload files are ready; begin atomic per-file publication.
+committing=1
+publish_file() {
+  local source="$1" target="$2" mode="$3" tmp
+  install -d -m 0755 "$(dirname -- "$target")"
+  tmp="$(mktemp "$(dirname -- "$target")/.anq-new.XXXXXX")"
+  if ! install -m "$mode" "$source" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  mv -fT -- "$tmp" "$target"
+}
+publish_file "$txn/payload/menu.sh" "$INSTALL_DIR/menu.sh" 0755
+for i in "${!source_files[@]}"; do
+  publish_file "$txn/payload/lib/${target_files[$i]#"$INSTALL_DIR/lib/"}" "${target_files[$i]}" 0644
+done
+publish_file "$txn/payload/anq" "$LAUNCHER" 0755
+committing=0
+trap - EXIT
+rm -rf -- "$txn"
 
 echo "ANQ 已安装到 $INSTALL_DIR"
 echo "运行命令：$LAUNCHER"
