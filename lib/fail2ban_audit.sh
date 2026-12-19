@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ANQ read-only Fail2ban inspection. No jail, ban, service or config changes.
+# ANQ Fail2ban inspection and guarded local override backup/restore operations.
 
 _anq_f2b_run() {
   local seconds="$1"; shift
@@ -518,7 +518,7 @@ _anq_fail2ban_backup_create() {
     return 1
   fi
   echo "备份创建成功：$final"
-  echo "当前仅支持创建、列表和预览；尚未实现恢复写入。"
+  echo "恢复入口仅作用于备份中的 local/drop-in 覆盖文件；不会删除备份中不存在的现有配置，也不会重启服务。"
 }
 
 _anq_fail2ban_jail_settings() {
