@@ -150,6 +150,79 @@ _anq_fail2ban_backup_list() {
   [[ "$count" -gt 0 ]] || echo "备份目录中没有可识别的备份文件。"
 }
 
+_anq_f2b_backup_validate_archive() {
+  local archive="$1" expected_root="$2" entry seen=0
+  [[ -f "$archive" && ! -L "$archive" ]] || {
+    echo "备份文件不是普通文件或是符号链接，拒绝读取。"
+    return 1
+  }
+  tar -tzf "$archive" >/dev/null 2>&1 || {
+    echo "归档损坏或不是有效 gzip tar 文件。"
+    return 1
+  }
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] || continue
+    [[ "$entry" != /* ]] || {
+      echo "归档包含绝对路径，拒绝使用。"
+      return 1
+    }
+    case "/$entry/" in
+      */../*) echo "归档包含路径穿越条目，拒绝使用。"; return 1 ;;
+    esac
+    [[ "$entry" == "$expected_root" || "$entry" == "$expected_root/"* ]] || {
+      echo "归档包含预期配置目录之外的条目，拒绝使用：$entry"
+      return 1
+    }
+    seen=1
+  done < <(tar -tzf "$archive")
+  [[ "$seen" -eq 1 ]] || {
+    echo "归档为空，拒绝使用。"
+    return 1
+  }
+}
+
+_anq_fail2ban_backup_preview() {
+  local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
+  local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
+  local expected_root archive name choice entry count=0
+  echo "========== Fail2ban 备份恢复预览 =========="
+  if [[ -L "$dir" || ! -d "$dir" || -L "$root" ]]; then
+    echo "备份目录或配置目录不安全，拒绝继续。"
+    return 1
+  fi
+  expected_root="$(basename "$root")"
+  echo "可用备份："
+  for archive in "$dir"/fail2ban-*.tar.gz; do
+    [[ -e "$archive" || -L "$archive" ]] || continue
+    if [[ -L "$archive" || ! -f "$archive" ]]; then
+      echo "[跳过] 非普通文件：$(basename "$archive")"
+      continue
+    fi
+    name="$(basename "$archive")"
+    printf '%s\n' "$name"
+    count=$((count + 1))
+  done
+  [[ "$count" -gt 0 ]] || { echo "没有可用备份。"; return 0; }
+  read -r -p "输入备份文件名（只输入文件名，不含路径）: " choice
+  [[ "$choice" =~ ^fail2ban-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] || {
+    echo "备份文件名格式不正确。"
+    return 1
+  }
+  archive="$dir/$choice"
+  [[ -f "$archive" && ! -L "$archive" ]] || {
+    echo "指定备份不存在或不是普通文件。"
+    return 1
+  }
+  _anq_f2b_backup_validate_archive "$archive" "$expected_root" || return 1
+  echo "归档路径检查：通过"
+  echo "归档条目（仅预览，不解压）："
+  while IFS= read -r entry; do
+    printf '  %s\n' "$entry"
+  done < <(tar -tzf "$archive")
+  echo "当前配置目录：$root"
+  echo "此功能目前只做归档检查和内容预览，不会写入配置或重载服务。"
+}
+
 _anq_fail2ban_backup_create() {
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
