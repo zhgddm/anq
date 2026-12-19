@@ -203,4 +203,16 @@ if ANQ_INSTALL_DIR="$manifest_install" ANQ_BIN_DIR="$manifest_bin" bash "$manife
   echo "FAIL: installer accepted duplicate manifest entries" >&2; exit 1
 fi
 
+# Legacy installations without a manifest must not guess ownership of stale files.
+legacy_install="$work/legacy/opt/anq"
+legacy_bin="$work/legacy/bin"
+legacy_src="$work/legacy/source"
+mkdir -p "$legacy_install/lib" "$legacy_bin" "$legacy_src/lib"
+cp "$src/install.sh" "$legacy_src/install.sh"
+printf "# menu\\n" > "$legacy_src/menu.sh"
+printf "# current\\n" > "$legacy_src/lib/current.sh"
+printf "legacy module\\n" > "$legacy_install/lib/legacy-old.sh"
+ANQ_INSTALL_DIR="$legacy_install" ANQ_BIN_DIR="$legacy_bin" bash "$legacy_src/install.sh" >/dev/null
+[[ -f "$legacy_install/lib/legacy-old.sh" ]] || { echo "FAIL: first upgrade removed untracked legacy file" >&2; exit 1; }
+grep -Fxq "lib/current.sh" "$legacy_install/.anq-manifest" || { echo "FAIL: first upgrade did not create ownership manifest" >&2; exit 1; }
 echo "PASS: installer deploys and updates in isolated paths, rejects symlinks, and rolls back failed publication"
