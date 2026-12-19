@@ -141,3 +141,12 @@ done
 after="$(wc -l < "$F2B_CALL_LOG")"
 [[ "$before" -eq "$after" ]] || { echo "FAIL: read-only settings inspection invoked a ban mutation" >&2; exit 1; }
 echo "PASS: read-only jail bantime/findtime/maxretry/ignoreip inspection"
+
+# Empty selection must split the comma-separated jail list into separate records.
+out="$(_anq_fail2ban_jail_settings <<< '')"
+grep -Fq '========== sshd 参数（只读） ==========' <<<"$out" || { echo "FAIL: blank selection omitted first jail" >&2; exit 1; }
+grep -Fq '========== nginx-http-auth 参数（只读） ==========' <<<"$out" || { echo "FAIL: blank selection did not split jail list" >&2; exit 1; }
+[[ "$(grep -c '^bantime：
+ <<<"$out")" -eq 2 ]] || { echo "FAIL: blank selection did not query each jail independently" >&2; exit 1; }
+[[ "$out" != *'\\n'* ]] || { echo "FAIL: jail settings output contains literal \\n sequences" >&2; exit 1; }
+echo "PASS: blank selection enumerates each jail and prints real line breaks"
