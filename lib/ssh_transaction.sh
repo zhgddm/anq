@@ -23,8 +23,12 @@ _anq_policy_transaction() {
     return 12
   fi
   if ! "$install_cb"; then
-    echo "[事务] 配置安装失败，取消回滚计时器。" >&2
-    "$cancel_cb" || echo "[警告] 计时器未能取消，请检查其状态。" >&2
+    echo "[事务] 配置安装失败，尝试立即回滚（安装可能已部分完成）。" >&2
+    if "$rollback_cb"; then
+      "$cancel_cb" || echo "[严重] 已回滚，但计时器取消失败；回滚服务仍须保留状态检查。" >&2
+    else
+      echo "[严重] 安装失败且立即回滚失败；必须保留自动回滚机制。" >&2
+    fi
     return 13
   fi
 
@@ -69,7 +73,7 @@ _anq_rollback_guarded() (
   flock -x 9 || return 1
   state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
   case "$state" in
-    confirmed|rolled_back) return 0 ;;
+    confirmed|rolled_back|aborted) return 0 ;;
     pending|rollback_failed|rolling_back) ;;
     rolling_back) return 1 ;;
     *) echo "[回滚] 未知事务状态：$state；拒绝操作。" >&2; return 1 ;;
@@ -101,6 +105,23 @@ _anq_confirm_guarded() (
   _anq_state_write "$state_file" confirmed || return 1
   if ! systemctl stop "$unit.timer"; then
     echo "[警告] 已写入 confirmed 状态；timer 停止失败，但回滚服务将因状态检查而退出。" >&2
+  fi
+  return 0
+)
+
+_anq_cancel_guarded() (
+  local lock_file="$1" state_file="$2" unit="$3" state
+  [[ -n "$lock_file" && -n "$state_file" && -n "$unit" ]] || return 2
+  command -v flock >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || return 1
+  umask 077
+  mkdir -p -- "$(dirname -- "$lock_file")" || return 1
+  exec 9>"$lock_file" || return 1
+  flock -x 9 || return 1
+  state="$(cat -- "$state_file" 2>/dev/null || printf pending)"
+  [[ "$state" == pending ]] || return 1
+  _anq_state_write "$state_file" aborted || return 1
+  if ! systemctl stop "$unit.timer"; then
+    echo "[警告] 已写入 aborted 状态；timer 停止失败，但回滚服务将因状态检查而退出。" >&2
   fi
   return 0
 )
