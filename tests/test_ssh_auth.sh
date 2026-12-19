@@ -57,7 +57,7 @@ grep -Fq 'state="$(cat -- "$state_file")"' "$TXN_LIB" || {
   echo "FAIL: missing transaction state must not default to pending" >&2
   exit 1
 }
-grep -Fq 'retry_unit="$ANQ_UNIT-retry-\$(date +%s)"' "$LIB" || {
+grep -Fq 'retry_unit="$ANQ_UNIT-retry-\$(date +%s%N)-\$"' "$LIB" || {
   echo "FAIL: failed timer rollback retry is missing" >&2
   exit 1
 }
