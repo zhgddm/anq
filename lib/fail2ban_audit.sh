@@ -292,7 +292,7 @@ _anq_f2b_restore_recover_txn() {
   return 1
 }
 
-_anq_fail2ban_restore_recover() {
+_anq_fail2ban_restore_recover() (
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}" dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
   local txn choice confirm lock_fd
   [[ "${EUID:-$(id -u)}" -eq 0 && -d "$root" && ! -L "$root" && -d "$dir" && ! -L "$dir" ]] || return 1
@@ -316,9 +316,9 @@ _anq_fail2ban_restore_recover() {
   read -r -p "输入 RECOVER FAIL2BAN 确认回滚原配置: " confirm
   [[ "$confirm" == "RECOVER FAIL2BAN" ]] || return 1
   _anq_f2b_restore_recover_txn "$root" "$txn"
-}
+)
 
-_anq_fail2ban_backup_restore() {
+_anq_fail2ban_backup_restore() (
   local root="${ANQ_F2B_CONFIG_ROOT:-/etc/fail2ban}"
   local dir="${ANQ_F2B_BACKUP_DIR:-/var/backups/anq/fail2ban}"
   local expected_root choice archive txn stage previous local_archive
@@ -528,7 +528,7 @@ _anq_fail2ban_backup_restore() {
   rm -rf -- "$txn"
   echo "配置恢复成功，fail2ban-client -t 检查通过。"
   echo "Fail2ban 服务未重启；当前运行中的配置不会因此自动切换。"
-}
+)
 
 
 _anq_fail2ban_backup_create() {
