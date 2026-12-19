@@ -98,9 +98,11 @@ _anq_fw_port_inventory() {
       print ""
       print "同协议同端口的多监听提示："
       duplicates=0
+      print "端口汇总："
       for (key in count) {
+        print "  " label[key] "：" count[key] " 条监听记录"
         if (count[key] > 1) {
-          print "  " label[key] "：发现 " count[key] " 条监听记录；需核对绑定地址、IPv4/IPv6 双栈及 SO_REUSEPORT。"
+          print "    多监听提示：需核对绑定地址、IPv4/IPv6 双栈及 SO_REUSEPORT。"
           duplicates++
         }
       }
