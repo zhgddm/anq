@@ -64,6 +64,15 @@ _anq_count_root_keys() {
   awk 'NF && $1 !~ /^#/ && $1 ~ /^(ssh-|ecdsa-|sk-)/ {n++} END {print n+0}' "$f"
 }
 
+_anq_iptables_has_filtering() {
+  local bin="$1"
+  "$bin" -S 2>/dev/null | awk '
+    /^-A[[:space:]]/ { found=1 }
+    /^-P[[:space:]]+(INPUT|OUTPUT|FORWARD)[[:space:]]+(DROP|REJECT)$/ { found=1 }
+    END { exit !found }
+  '
+}
+
 _anq_firewall_components() {
   local state
   if command -v ufw >/dev/null 2>&1; then
@@ -77,29 +86,33 @@ _anq_firewall_components() {
   else printf 'firewalld：未安装\n'; fi
 
   if command -v nft >/dev/null 2>&1; then
-    if nft list ruleset 2>/dev/null | grep -qE '^[[:space:]]*(table|chain|rule|type|hook)'; then state="检测到规则"; else state="已安装，未检测到规则"; fi
+    if nft list ruleset 2>/dev/null | grep -qE '^[[:space:]]*(table|chain|type|hook)'; then state="检测到规则集（需确认过滤策略）"; else state="已安装，未检测到规则集"; fi
     printf 'nftables：%s\n' "$state"
   else printf 'nftables：未安装\n'; fi
 
   if command -v iptables >/dev/null 2>&1; then
-    if iptables -S 2>/dev/null | grep -qE '^-A |^-P '; then state="检测到规则/策略"; else state="已安装，未检测到规则"; fi
+    if _anq_iptables_has_filtering iptables; then state="检测到 IPv4 过滤规则/拒绝策略"; else state="未检测到 IPv4 过滤规则"; fi
     printf 'iptables：%s\n' "$state"
   else printf 'iptables：未安装\n'; fi
+
+  if command -v ip6tables >/dev/null 2>&1; then
+    if _anq_iptables_has_filtering ip6tables; then state="检测到 IPv6 过滤规则/拒绝策略"; else state="未检测到 IPv6 过滤规则"; fi
+    printf 'ip6tables：%s\n' "$state"
+  else printf 'ip6tables：未安装\n'; fi
 }
 
 _anq_firewall_status() {
   local found=()
-  if command -v ufw >/dev/null 2>&1; then
-    if ufw status 2>/dev/null | grep -q 'Status: active'; then found+=("UFW 活跃"); fi
-  fi
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then found+=("UFW 活跃"); fi
   if command -v firewall-cmd >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then found+=("firewalld 运行中"); fi
-  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -qE '^[[:space:]]*(table|chain|rule|type|hook)'; then found+=("nftables 有规则"); fi
-  if command -v iptables >/dev/null 2>&1 && iptables -S 2>/dev/null | grep -qE '^-A |^-P '; then found+=("iptables 有规则"); fi
+  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -qE '^[[:space:]]*(table|chain|type|hook)'; then found+=("nftables 配置存在（不代表策略有效）"); fi
+  if command -v iptables >/dev/null 2>&1 && _anq_iptables_has_filtering iptables; then found+=("iptables IPv4 过滤规则"); fi
+  if command -v ip6tables >/dev/null 2>&1 && _anq_iptables_has_filtering ip6tables; then found+=("ip6tables IPv6 过滤规则"); fi
   if [[ ${#found[@]} -gt 0 ]]; then
     local IFS='；'
     printf '%s' "${found[*]}"
   else
-    printf '未检测到活跃防火墙规则（不代表主机无过滤）'
+    printf '未检测到活跃防火墙管理器或过滤规则（不代表主机无过滤）'
   fi
 }
 
