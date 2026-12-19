@@ -70,6 +70,50 @@ _anq_fail2ban_config_audit() {
   _anq_f2b_run 12 fail2ban-client -t 2>&1 || echo "配置检查失败或超时；此操作未修改配置或重启服务。"
 }
 
+
+_anq_fail2ban_jail_settings() {
+  local jail key output rc
+  if ! command -v fail2ban-client >/dev/null 2>&1; then
+    echo "未安装 fail2ban-client。"
+    return 0
+  fi
+  if ! _anq_f2b_run 8 fail2ban-client ping >/dev/null 2>&1; then
+    echo "Fail2ban 服务端无响应，无法读取 jail 参数。"
+    return 0
+  fi
+  read -r -p "输入已加载的 jail 名称（留空查看全部）: " jail
+  if [[ -z "$jail" ]]; then
+    local status
+    status="$(_anq_f2b_run 8 fail2ban-client status 2>&1)" || {
+      printf '%s\\n' "$status"
+      echo "读取 jail 列表失败。"
+      return 0
+    }
+    jail="$(awk -F: '/Jail list:/ {sub(/^[[:space:]]*/, "", $2); print $2}' <<<"$status" | tr ',' '\\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  elif ! _anq_f2b_jail_exists "$jail"; then
+    echo "jail 不存在或未加载。"
+    return 1
+  fi
+  [[ -n "$jail" ]] || { echo "没有可读取的 jail。"; return 0; }
+
+  while IFS= read -r jail; do
+    [[ -n "$jail" ]] || continue
+    echo
+    printf '========== %s 参数（只读） ==========\\n' "$jail"
+    for key in bantime findtime maxretry ignoreip; do
+      if output="$(_anq_f2b_run 8 fail2ban-client get "$jail" "$key" 2>&1)"; then
+        printf '%s：\\n%s\\n' "$key" "$output"
+      else
+        rc=$?
+        printf '%s：当前版本/配置未提供或读取失败（退出码 %s）\\n' "$key" "$rc"
+        [[ -n "$output" ]] && printf '%s\\n' "$output"
+      fi
+    done
+  done <<<"$jail"
+  echo
+  echo "说明：仅读取 Fail2ban 运行时返回值；不推断配置文件优先级，也不修改配置。"
+}
+
 _anq_f2b_valid_ip() {
   local ip="$1"
   command -v python3 >/dev/null 2>&1 || {
