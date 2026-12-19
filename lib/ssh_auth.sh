@@ -5,6 +5,9 @@
 _ANQ_AUTH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$_ANQ_AUTH_DIR/ssh_transaction.sh"
 
+_ANQ_AUTH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$_ANQ_AUTH_DIR/ssh_transaction.sh"
+
 _anq_have() { command -v "$1" >/dev/null 2>&1; }
 _anq_sshd_bin() {
   if _anq_have sshd; then command -v sshd
@@ -280,6 +283,95 @@ _anq_prod_confirm() {
   [[ "$answer" == CONFIRM ]] || return 1
   _anq_confirm_guarded "$ANQ_LOCK" "$ANQ_STATE" "$ANQ_UNIT"
 }
+_anq_prod_backup() {
+  install -d -o root -g root -m 0700 "$ANQ_TXN_DIR" || return 1
+  chmod 0700 "$ANQ_TXN_DIR" || return 1
+  tar -czf "$ANQ_ARCHIVE" -C / etc/ssh || return 1
+  chmod 0600 "$ANQ_ARCHIVE"
+}
+_anq_prod_schedule() {
+  local rollback_script="$ANQ_TXN_DIR/rollback.sh"
+  printf '%s\n' pending > "$ANQ_STATE" || return 1
+  chmod 0600 "$ANQ_STATE" || return 1
+  : > "$ANQ_LOCK" || return 1
+  chmod 0600 "$ANQ_LOCK" || return 1
+  cat > "$rollback_script" <<EOF
+#!/usr/bin/env bash
+set -Eeuo pipefail
+source "$_ANQ_AUTH_DIR/ssh_transaction.sh"
+_anq_timer_restore() {
+  tar -tzf "$ANQ_ARCHIVE" >/dev/null
+  tar -xzf "$ANQ_ARCHIVE" -C /
+  "$ANQ_SSHD_BIN" -t
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh || systemctl restart ssh
+  else
+    systemctl reload sshd || systemctl restart sshd
+  fi
+}
+_anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_timer_restore
+EOF
+  chmod 0700 "$rollback_script" || return 1
+  systemd-run --quiet --unit="$ANQ_UNIT" --on-active=180s /bin/bash "$rollback_script"
+}
+_anq_prod_prepare() {
+  ANQ_TMP="$(mktemp)" || return 1
+  ANQ_CANDIDATE="$ANQ_TMP.new"
+  awk '
+    $0=="# ANQ MANAGED ROOT KEY POLICY BEGIN" {skip=1; next}
+    $0=="# ANQ MANAGED ROOT KEY POLICY END" {skip=0; next}
+    !skip {print}
+  ' "$ANQ_CFG" > "$ANQ_TMP" || return 1
+  {
+    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY BEGIN'
+    printf '%s\n' 'PermitRootLogin prohibit-password'
+    printf '%s\n' '# ANQ MANAGED ROOT KEY POLICY END'
+    cat "$ANQ_TMP"
+  } > "$ANQ_CANDIDATE" || return 1
+  rm -f "$ANQ_TMP"
+  "$ANQ_SSHD_BIN" -t -f "$ANQ_CANDIDATE"
+}
+_anq_prod_install() {
+  _anq_atomic_replace "$ANQ_CFG" "$ANQ_CANDIDATE" || return 1
+  rm -f "$ANQ_CANDIDATE"
+}
+_anq_prod_validate() {
+  local rp tp
+  "$ANQ_SSHD_BIN" -t || return 1
+  rp="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" root permitrootlogin)"
+  tp="$(_anq_get_sshd_value "$ANQ_SSHD_BIN" "$ANQ_TUNNEL_USER" passwordauthentication)"
+  [[ "$rp" == prohibit-password && "$tp" == yes ]] || {
+    echo "[验证失败] root=$rp，隧道账号密码认证=$tp" >&2
+    return 1
+  }
+}
+_anq_prod_reload() {
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh
+  else
+    systemctl reload sshd
+  fi
+}
+_anq_prod_restore() {
+  tar -tzf "$ANQ_ARCHIVE" >/dev/null || return 1
+  tar -xzf "$ANQ_ARCHIVE" -C / || return 1
+  "$ANQ_SSHD_BIN" -t || return 1
+  if systemctl list-unit-files ssh.service --no-legend 2>/dev/null | grep -q '^ssh.service'; then
+    systemctl reload ssh || systemctl restart ssh
+  else
+    systemctl reload sshd || systemctl restart sshd
+  fi
+}
+_anq_prod_rollback() { _anq_rollback_guarded "$ANQ_LOCK" "$ANQ_STATE" _anq_prod_restore; }
+_anq_prod_cancel() { _anq_cancel_guarded "$ANQ_LOCK" "$ANQ_STATE" "$ANQ_UNIT"; }
+_anq_prod_confirm() {
+  echo
+  echo "[已应用] root 仅允许密钥认证；普通隧道账号密码认证仍为 yes。"
+  echo "请另开 SSH 会话分别测试：root 密钥登录、root 密码拒绝、隧道账号密码登录。"
+  read -r -p "三项均测试成功后输入 CONFIRM 保留修改；否则直接回车等待自动回滚: " answer
+  [[ "$answer" == CONFIRM ]] || return 1
+  _anq_confirm_guarded "$ANQ_LOCK" "$ANQ_STATE" "$ANQ_UNIT"
+}
 ssh_apply_root_key_policy() {
   local sshd_bin cfg tunnel_user root_pub tunnel_pass answer rc
   _anq_require_root || return 1
@@ -319,10 +411,13 @@ ssh_apply_root_key_policy() {
   ANQ_UNIT="anq-rollback-$ANQ_TXN_ID"
   ANQ_TMP=""
   ANQ_CANDIDATE=""
-  _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
+  if _anq_policy_transaction _anq_prod_backup _anq_prod_schedule _anq_prod_prepare \
     _anq_prod_install _anq_prod_validate _anq_prod_reload _anq_prod_rollback \
-    _anq_prod_cancel _anq_prod_confirm
-  rc=$?
+    _anq_prod_cancel _anq_prod_confirm; then
+    rc=0
+  else
+    rc=$?
+  fi
   [[ -n "$ANQ_TMP" ]] && rm -f "$ANQ_TMP"
   [[ -n "$ANQ_CANDIDATE" ]] && rm -f "$ANQ_CANDIDATE"
   if [[ "$rc" -eq 0 ]]; then
