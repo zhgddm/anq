@@ -110,6 +110,9 @@ mkdir -p "$ssh_fixture/sshd_config.d/nested"
 printf 'Include %s/sshd_config.d/*.conf\n' "$ssh_fixture" > "$ssh_fixture/sshd_config"
 printf 'PasswordAuthentication yes\n' > "$ssh_fixture/sshd_config.d/10-auth.conf"
 printf 'PermitRootLogin yes\n' > "$ssh_fixture/sshd_config.d/nested/20-root.conf"
+# Host-key symlinks are not sshd config inputs and must not cause a false rejection.
+printf 'fixture host key\n' > "$ssh_fixture/host-key-source"
+ln -s "$ssh_fixture/host-key-source" "$ssh_fixture/ssh_host_ed25519_key"
 _anq_ssh_config_layout_supported "$ssh_fixture" || {
   echo "FAIL: safe in-tree Include layout was rejected" >&2
   exit 1
