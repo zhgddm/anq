@@ -3,6 +3,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/lib/ssh_auth.sh"
 source "$ROOT_DIR/lib/firewall_audit.sh"
+source "$ROOT_DIR/lib/fail2ban_audit.sh"
 
 pause() { printf '\n'; read -r -p "按回车返回..." _; }
 
@@ -74,22 +75,21 @@ fail2ban_menu() {
   local choice
   while true; do
     clear 2>/dev/null || true
-    echo "========== SSH 防爆破管理 =========="
-    if command -v fail2ban-client >/dev/null 2>&1; then
-      if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet fail2ban 2>/dev/null; then
-        echo "Fail2ban：运行中"
-        fail2ban-client status 2>&1 || true
-      else
-        echo "Fail2ban：已安装，未运行"
-      fi
-    else
-      echo "Fail2ban：未安装"
-    fi
+    _anq_fail2ban_overview
     echo
-    echo "当前版本仅检测状态，不自动安装或启停服务。"
+    echo "1. 查看服务与客户端状态"
+    echo "2. 查看已加载 jail 与封禁统计"
+    echo "3. 检查配置文件与语法"
+    echo "只读说明：不会封禁/解封 IP，不会启停服务，也不会修改配置。"
     echo "0. 返回上一级"
     read -r -p "请选择: " choice
-    case "$choice" in 0) return ;; *) echo "无效选项"; sleep 1 ;; esac
+    case "$choice" in
+      1) _anq_fail2ban_overview; pause ;;
+      2) _anq_fail2ban_jails; pause ;;
+      3) _anq_fail2ban_config_audit; pause ;;
+      0) return ;;
+      *) echo "无效选项"; sleep 1 ;;
+    esac
   done
 }
 
