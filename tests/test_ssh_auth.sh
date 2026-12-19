@@ -2,9 +2,11 @@
 set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 LIB="$ROOT_DIR/lib/ssh_auth.sh"
+TXN_LIB="$ROOT_DIR/lib/ssh_transaction.sh"
 
 bash -n "$ROOT_DIR/menu.sh"
 bash -n "$LIB"
+bash -n "$TXN_LIB"
 
 source "$LIB"
 for fn in ssh_auth_audit ssh_auth_preview ssh_auth_status_detail \
@@ -91,7 +93,6 @@ replace_line="$(grep -nF '_anq_atomic_replace "$cfg" "$tmp.new"' "$LIB" | cut -d
   exit 1
 }
 
-
 # Integration-test safety: never mutate the host root password.
 if grep -Eq 'root_hash_saved|root_password_changed|usermod[[:space:]]+-p|chpasswd.*root|root_password=' "$ROOT_DIR/tests/integration_debian_ubuntu.sh"; then
   echo "FAIL: integration test must not change or restore the host root password" >&2
@@ -102,13 +103,13 @@ grep -Fq 'permitrootlogin prohibit-password' "$ROOT_DIR/tests/integration_debian
   exit 1
 }
 
-echo "PASS: menu.sh and lib/ssh_auth.sh syntax"
+echo "PASS: menu.sh and SSH library syntax"
 echo "PASS: required SSH/firewall functions loaded"
-echo "PASS: no global PasswordAuthentication no directive"
 echo "PASS: root-only key policy and Include/Match fail-closed guard"
 echo "PASS: rollback timer guard and rollback-failure preservation"
 echo "PASS: atomic config replacement, metadata preservation, symlink rejection, and failure safety"
 echo "PASS: candidate sshd syntax validation precedes live config replacement"
 echo "NOTE: static checks only; no host configuration is changed."
 bash "$ROOT_DIR/tests/test_ssh_faults.sh"
+bash "$ROOT_DIR/tests/test_ssh_transaction.sh"
 echo "NOTE: isolated systemd and loopback SSH integration tests still require a disposable Debian/Ubuntu VM."
