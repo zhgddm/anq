@@ -168,15 +168,12 @@ ssh_import_root_key() {
 # The target remains untouched if preparing the replacement fails.
 _anq_atomic_replace() {
   local target="$1" source_file="$2" dir tmp owner group mode
-  [[ -f "$target" && -f "$source_file" ]] || return 1
+  [[ ! -L "$target" && -f "$target" && -f "$source_file" ]] || return 1
   dir="$(dirname -- "$target")"
-  owner="$(stat -c '%u' "$target")" || return 1
-  group="$(stat -c '%g' "$target")" || return 1
-  mode="$(stat -c '%a' "$target")" || return 1
   tmp="$(mktemp "$dir/.anq-ssh-config.XXXXXX")" || return 1
-  if ! cat -- "$source_file" > "$tmp" ||
-     ! chown "$owner:$group" "$tmp" ||
-     ! chmod "$mode" "$tmp"; then
+  # Preserve owner, mode, ACLs, xattrs and SELinux label where supported.
+  if ! cp --attributes-only --preserve=all -- "$target" "$tmp" 2>/dev/null ||
+     ! cat -- "$source_file" > "$tmp"; then
     rm -f -- "$tmp"
     return 1
   fi
@@ -270,6 +267,11 @@ EOF
     cat "$tmp"
   } > "$tmp.new"
   rm -f "$tmp"
+  if ! "$sshd_bin" -t -f "$tmp.new"; then
+    rm -f "$tmp.new"
+    echo "[错误] 候选 SSH 配置检查失败；原配置未替换，保留自动回滚计时器。"
+    return 1
+  fi
   if ! _anq_atomic_replace "$cfg" "$tmp.new"; then
     rm -f "$tmp.new"
     echo "[错误] 无法原子写入 SSH 配置；原配置未主动覆盖，保留自动回滚计时器。"
